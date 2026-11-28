@@ -38,7 +38,7 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
     .filter(c => c.horas_restantes !== null && c.horas_restantes <= HORAS_ALERTA_REAUTORIZACION)
     .sort((a, b) => a.horas_restantes - b.horas_restantes);
 
-  const porValuar = db.prepare(`SELECT ${base}, s.expediente_listo_fecha, s.actualizado_en FROM siniestros s
+  const porValuar = db.prepare(`SELECT ${base}, s.pt_evidente, s.expediente_listo_fecha, s.actualizado_en FROM siniestros s
     WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND s.estado_expediente = 'listo_para_valuacion'
       AND (s.valuacion_fecha_envio IS NULL OR s.valuacion_fecha_envio = '')
       AND (s.estado_autorizacion IS NULL OR s.estado_autorizacion = '')
@@ -118,7 +118,11 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
     por_arrancar: porArrancar.length,
     alertas: alertas.reduce((n, a) => n + a.items.length, 0),
   };
-  return { hoy, numeros, reautorizaciones, por_valuar: porValuar, esperando, por_arrancar: porArrancar, complementos, alertas,
+  // 28-nov-2026: PT evidente de GNP mandada por CE; espera que GNP la decrete (luego se marca PERDIDA TOTAL).
+  const ptCe = db.prepare(`SELECT ${base}, s.pt_ce_enviado_en FROM siniestros s
+    WHERE s.archivado = 0 AND COALESCE(s.pt_evidente, 0) = 1 AND COALESCE(s.pt_ce_enviado_en, '') != ''
+      AND s.estatus_general NOT IN ('Cerrado', 'Pérdida total') ORDER BY s.pt_ce_enviado_en ASC`).all();
+  return { hoy, numeros, reautorizaciones, pt_ce: ptCe, por_valuar: porValuar, esperando, por_arrancar: porArrancar, complementos, alertas,
     limite_complemento: LIMITE_COMPLEMENTO };
 }
 

@@ -1594,4 +1594,7 @@ require('./altaRapida').asegurarColumnas(db);
 // 27-nov-2026: unidades por retirar del taller (ver server/retiros.js).
 require('./retiros').asegurarColumnas(db);
 
+// 28-nov-2026: PT evidente desde la revisión de Orlando (ver server/ptEvidente.js).
+require('./ptEvidente').asegurarColumnas(db);
+
 module.exports = db;

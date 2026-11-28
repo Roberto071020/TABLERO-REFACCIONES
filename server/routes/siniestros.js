@@ -718,6 +718,12 @@ router.post('/:id/no-reparar', requireAuth, (req, res)=>{
   res.json(db.prepare('SELECT * FROM siniestros WHERE id = ?').get(s.id));
 });
 
+// 28-nov-2026: PT evidente desde la revisión (ver server/ptEvidente.js).
+router.post('/:id/pt-evidente', requireAuth, requireRole('orlando','vanessa','admin','jefe'), (req, res)=>{
+  try{ res.json(require('../ptEvidente').marcar(db, Number(req.params.id), req.session.user, registrarAuditoria)); }
+  catch(e){ res.status(400).json({ error: e.message }); }
+});
+
 // 27-nov-2026 (Roberto: "Hazlo", juntar unidades duplicadas). Solo admin/jefe. Ver server/fusionar.js.
 router.post('/:id/fusionar-en/:destino', requireAuth, requireRole('admin','jefe'), (req, res)=>{
   try{ res.json(require('../fusionar').fusionar(db, Number(req.params.id), Number(req.params.destino), req.session.user, registrarAuditoria)); }

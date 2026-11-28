@@ -1207,7 +1207,7 @@ function aleIrA(sec){
 }
 
 function aleTarjetaHtml(t, i){
-  const titulo = esc(t.vehiculo || ('Siniestro ' + t.numero));
+  const titulo = esc(t.vehiculo || ('Siniestro ' + t.numero)) + (t.vehiculo && t.numero ? ` <span style="font-weight:600;">(${esc(t.numero)})</span>` : ''); // 28-nov-2026
   const sub = [t.placas, t.cliente_nombre, t.aseguradora].filter(Boolean).map(esc).join(' · ');
   let boton = '', extra = '';
   const faltaTel = `<span class="badge rojo">Falta el teléfono del cliente</span> <button class="btn small secondary" onclick="abrirFormEditarSiniestro(${t.id})">Capturar teléfono</button>`;
@@ -1653,10 +1653,12 @@ async function marcarRetirada(id, nombre){
 function cajaInicio(contenido){ return `<div class="section" style="margin:8px 0;padding:14px;">${contenido}</div>`; }
 // 13-nov-2026 (Orlando, aprobado por Roberto): "que todos los cambios... lleven fecha y no. siniestro" -> todas las
 // tarjetas de los inicios muestran el número de siniestro y, cuando se conoce, la fecha del último movimiento.
+// 28-nov-2026 (Orlando: "es necesario que aparezca el número de siniestro en estas tarjetas del panel principal, ejemplo
+// FIESTA BLANCO 2015 (NUMERO SINIESTRO)"): el número va junto al nombre, no en la línea gris de abajo.
 function encabezadoUnidad(id, vehiculo, numero, extra, fecha){
-  const linea = [extra, vehiculo && numero ? `<b>Sin. ${esc(numero)}</b>` : '', fecha ? `🕒 ${esc(fechaCorta(String(fecha).slice(0, 10)))}` : ''].filter(Boolean).join(' · ');
+  const linea = [extra, fecha ? `🕒 ${esc(fechaCorta(String(fecha).slice(0, 10)))}` : ''].filter(Boolean).join(' · ');
   return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
-      <span style="font-weight:700;font-size:16px;">${esc(vehiculo || ('Siniestro ' + numero))}</span>
+      <span style="font-weight:700;font-size:16px;">${esc(vehiculo || ('Siniestro ' + numero))}${vehiculo && numero ? ` <span style="font-weight:600;">(${esc(numero)})</span>` : ''}</span>
       <span class="link" style="font-size:13px;white-space:nowrap;" onclick="goSiniestro(${id})">Ver expediente</span>
     </div>${linea ? `<div class="subtle" style="margin:2px 0 6px;">${linea}</div>` : ''}`;
 }
@@ -1985,11 +1987,17 @@ async function viewInicioOrlando(){
   ${seccionInicio('captura', '4. Captura y envío a Roberto', 'Lo que antes hacía Vanessa: cada unidad te dice su siguiente paso. ⚠️ Aunque mandes el correo, si no terminas aquí a Roberto NO le llega para valuar.', d.captura,
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.revision_tecnica_terminada_en)}
       <div style="margin-bottom:10px;"><span class="badge ambar">${PASO[x.paso][0]}</span> <span class="subtle">Paso ${x.paso === 'excel' ? 1 : x.paso === 'fotos' ? 2 : 3} de 3</span></div>
-      <button class="btn" onclick="orlSiguientePaso(${x.siniestro_id}, '${x.paso}')">${PASO[x.paso][1]}</button>`))}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn" onclick="orlCaptura(${x.siniestro_id})">📋 Captura y envío</button>
+        <button class="btn ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
+      </div>`))}
   ${seccionInicio('revisadas', 'Mis revisiones recientes', 'Si cambió el tipo de reparación, corrígelo aquí (últimos 15 días).', d.revisadas || [],
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.revision_tecnica_terminada_en)}
-      <div style="margin-bottom:10px;"><span class="badge ${x.tipo_reparacion ? 'azul' : 'rojo'}">${esc(TIPO_REP[x.tipo_reparacion] || 'Sin tipo de reparación')}</span></div>
-      <button class="btn small secondary" onclick="orlElegirTipo(${x.siniestro_id}, '${esc(x.vehiculo || x.siniestro_numero)}', false)">✏️ Cambiar tipo de reparación</button>`), { cerrada: true })}
+      <div style="margin-bottom:10px;"><span class="badge ${x.tipo_reparacion ? 'azul' : 'rojo'}">${esc(TIPO_REP[x.tipo_reparacion] || 'Sin tipo de reparación')}</span>${x.pt_evidente ? ' <span class="badge rojo">💥 PT evidente</span>' : ''}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn small secondary" onclick="orlElegirTipo(${x.siniestro_id}, '${esc(x.vehiculo || x.siniestro_numero)}', false)">✏️ Cambiar tipo de reparación</button>
+        <button class="btn small ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
+      </div>`), { cerrada: true })}
   ${seccionCalidad(apoyo, { apoyo:true })}
   ${!(n.revisar + n.desarme + n.complementos + n.por_enviar) ? '<div class="empty" style="margin-top:12px;">🎉 No tienes pendientes por ahora.</div>' : ''}`;
 }
@@ -2019,8 +2027,8 @@ function orlTerminarRevision(id){ return orlElegirTipo(id, '', true); }
 const orlUnidadCache = {};
 async function orlUnidad(id){
   if(!orlUnidadCache[id]){
-    try{ const s = await api('GET', '/api/siniestros/' + id); orlUnidadCache[id] = { vehiculo: s.vehiculo || '', placas: s.placas || '', numero: s.numero || '' }; }
-    catch(e){ orlUnidadCache[id] = { vehiculo:'', placas:'', numero:'' }; }
+    try{ const s = await api('GET', '/api/siniestros/' + id); orlUnidadCache[id] = { vehiculo: s.vehiculo || '', placas: s.placas || '', numero: s.numero || '', aseguradora: s.aseguradora || '' }; }
+    catch(e){ orlUnidadCache[id] = { vehiculo:'', placas:'', numero:'', aseguradora:'' }; }
   }
   return orlUnidadCache[id];
 }
@@ -2038,6 +2046,7 @@ async function orlElegirTipo(id, nombre, terminar){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
       ${Object.entries(TIPO_REP).map(([k, t]) => `<button class="btn secondary" onclick="orlTipoElegido(${id}, '${k}', ${terminar})">${esc(t)}</button>`).join('')}
     </div>
+    <button class="btn danger" style="width:100%;margin-top:8px;" onclick="orlPtEvidente(${id})">💥 PT evidente</button>
     <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button></div>`);
 }
 async function orlTipoElegido(id, tipo, terminar){
@@ -2113,6 +2122,59 @@ async function regresarAProceso(id){
   if(!confirm('¿Regresar esta unidad a proceso? Vuelve a aparecer en los pendientes.')) return;
   try{ await api('PATCH', `/api/siniestros/${id}/desarchivar`, {}); toast('La unidad regresó a proceso.', 'success'); render(); }catch(e){}
 }
+// 28-nov-2026: PT evidente (ver server/ptEvidente.js). GNP: fotos e inventario al grupo de GNP para que la decreten por
+// CE. Otras aseguradoras: se salta captura y carpeta y le llega a Roberto para valuar.
+async function orlPtEvidente(id){
+  const u = await orlUnidad(id);
+  const gnp = /^gnp/i.test(String(u.aseguradora || '').trim());
+  showModal(`<h3 style="margin-top:0;">💥 PT evidente</h3>
+    ${orlCajaUnidad(u)}
+    ${gnp ? `<p style="margin:4px 0 8px;"><b>Es de GNP:</b> manda las <b>fotos y el inventario al grupo de GNP</b> para que la decreten por CE. Roberto no la valúa.</p>
+      <p class="subtle" style="margin:0;">Ya no te pide captura ni carpeta.</p>`
+      : `<p style="margin:4px 0 8px;">Tu revisión termina aquí: <b>no te pide captura de Excel ni carpeta</b> y le llega a Roberto para valuar como PT evidente.</p>
+      <p class="subtle" style="margin:0;">Asegúrate de haber tomado tus fotos.</p>`}
+    <div class="modal-actions"><button class="btn secondary" onclick="orlElegirTipo(${id}, '', true)">← Atrás</button>
+      <button class="btn danger" onclick="orlPtEvidenteGuardar(${id}, ${gnp})">${gnp ? 'Ya mandé fotos e inventario a GNP' : 'Mandar a Roberto como PT evidente'}</button></div>`);
+}
+async function orlPtEvidenteGuardar(id, gnp){
+  try{ await api('POST', `/api/siniestros/${id}/pt-evidente`, {});
+    toast(gnp ? 'Listo: queda esperando que GNP la decrete por CE.' : 'Listo: le llegó a Roberto como PT evidente.', 'success'); closeModal(); render(); }catch(e){}
+}
+// 28-nov-2026 (Orlando: "para avanzar en el proceso de cada siniestro en revisión – captura y carpeta – envío a Roberto,
+// sea en el mismo pop up y no se cierre y me posicione de nuevo en la parte alta del tablero"): una ventana con los 3
+// pasos que se van palomeando sin cerrarse; al cerrar, la pantalla se queda donde estaba.
+// Al enviar a Roberto también queda "listo para valuación" (antes solo se marcaba el envío y a Roberto no le llegaba).
+const ORL_PASOS = [['excel', 'Capturé en Excel'], ['fotos', 'Fotos y carpeta completas'], ['enviar', 'Enviada a Roberto']];
+async function orlCaptura(id){
+  let s; try{ s = await api('GET', '/api/siniestros/' + id); }catch(e){ return; }
+  const hecho = { excel: !!s.excel_capturado, fotos: !!s.fotos_completas, enviar: !!s.enviado_propietario };
+  const siguiente = ORL_PASOS.find(([k]) => !hecho[k]);
+  showModal(`<h3 style="margin-top:0;">📋 Captura y envío a Roberto</h3>
+    ${orlCajaUnidad({ vehiculo: s.vehiculo, placas: s.placas, numero: s.numero })}
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${ORL_PASOS.map(([k, t], i) => hecho[k]
+        ? `<div style="padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-weight:600;">✔ ${i + 1}. ${t}</div>`
+        : siguiente && siguiente[0] === k
+          ? `<button class="btn" style="text-align:left;padding:12px;" onclick="orlCapturaPaso(${id}, '${k}')">${i + 1}. ${t}</button>`
+          : `<div style="padding:10px 12px;border-radius:10px;border:1px dashed var(--border);color:var(--gris-500);">${i + 1}. ${t}</div>`).join('')}
+    </div>
+    ${!siguiente ? '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> a Roberto ya le llegó para valuar.</p>' : ''}
+    <div class="modal-actions"><button class="btn ${siguiente ? 'secondary' : ''}" onclick="orlCapturaCerrar()">${siguiente ? 'Cerrar (sigo después)' : 'Cerrar'}</button></div>`);
+}
+async function orlCapturaPaso(id, paso){
+  const hoy = hoyLocalISO();
+  const cambios = paso === 'excel' ? { excel_capturado:1, excel_capturado_fecha: hoy }
+    : paso === 'fotos' ? { fotos_completas:1, fotos_completas_fecha: hoy } : { enviado_propietario:1, enviado_propietario_fecha: hoy };
+  try{
+    await api('PATCH', '/api/siniestros/' + id, cambios);
+    if(paso === 'enviar') await api('PATCH', '/api/siniestros/' + id, { estado_expediente:'listo_para_valuacion' });
+    orlCaptura(id);
+  }catch(e){}
+}
+async function orlCapturaCerrar(){
+  const y = window.scrollY;
+  closeModal(); await render(); window.scrollTo(0, y);
+}
 function orlPedirDesarme(id){ return orlCambioRevision(id, 'requiere_desarme', 'Marcada para desarme. Avísale a Beto.'); }
 function orlEmpezarRevision(id){ return orlCambioRevision(id, 'en_revision', 'Quedó como empezada.'); }
 async function orlComplementoEnviado(id, esReautorizacion){
@@ -2166,7 +2228,10 @@ async function viewInicioRoberto(){
       <span class="badge rojo">${c.horas_restantes < 0 ? `Venció hace ${-c.horas_restantes} h` : `Quedan ${c.horas_restantes} h`}</span>`))}
   ${seccionInicio('por-valuar', '1. Valuar', 'Expedientes listos. Cuando lo valúes y lo envíes a la aseguradora, regístralo aquí.', d.por_valuar,
     x => cajaInicio(`${encabezadoUnidad(x.id, x.vehiculo, x.numero, sub(x))}
+      ${x.pt_evidente ? '<div style="margin-bottom:8px;"><span class="badge rojo">💥 PT evidente (Orlando)</span></div>' : ''}
       <button class="btn" onclick="robValueEnvie(${x.id}, '${esc(x.vehiculo || x.numero)}')">📤 Valué y envié</button>`))}
+  ${seccionInicio('pt-ce', '💥 PT evidente GNP: esperando decreto por CE', 'Orlando ya mandó fotos e inventario al grupo de GNP. Cuando GNP la decrete, se marca como pérdida total.', d.pt_ce || [],
+    x => cajaInicio(`${encabezadoUnidad(x.id, x.vehiculo, x.numero, sub(x), x.pt_ce_enviado_en)}`))}
   ${seccionInicio('esperando', '2. Esperando a la aseguradora', 'En rojo, las que llevan más de 3 días hábiles sin respuesta.', d.esperando,
     x => cajaInicio(`${encabezadoUnidad(x.id, x.vehiculo, x.numero, sub(x))}
       <div style="margin-bottom:10px;">${x.vencida ? `<span class="badge rojo">Sin respuesta desde ${esc(fechaCorta(x.enviada))}</span>`
