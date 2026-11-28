@@ -45,14 +45,12 @@ test('ALTA-1: Orlando registra una unidad en piso y a Ale le aparece para recibi
   assert.ok(!t2 || t2.tipo !== 'alta_otro');
 });
 
-test('ALTA-2: en tránsito pide cita y desaparece cuando ya tiene una', async () => {
+test('ALTA-2: en tránsito no pide cita (la cita sale con el 90% de piezas en "Agendar reingresos")', async () => {
   const r = await req('beto', 'POST', '/api/siniestros', { numero:'AR-2', aseguradora:'INBURSA', vehiculo:'Smart', placas:'ABC1234', ubicacion:'Tránsito', alta_rapida:1 });
   assert.equal(r.status, 201, JSON.stringify(r.data));
-  const t = calcularInicioAlejandra(db).tarjetas.find(x => x.id === r.data.id);
-  assert.equal(t.tipo, 'alta_otro'); assert.equal(t.en_piso, false);
-  db.prepare(`UPDATE siniestros SET cita_fecha=date('now','+3 days') WHERE id=?`).run(r.data.id);
-  const t2 = calcularInicioAlejandra(db).tarjetas.find(x => x.id === r.data.id);
-  assert.ok(!t2 || t2.tipo !== 'alta_otro');
+  assert.ok(!calcularInicioAlejandra(db).tarjetas.some(x => x.id === r.data.id && x.tipo === 'alta_otro'));
+  db.prepare(`UPDATE siniestros SET estado_autorizacion='autorizada' WHERE id=?`).run(r.data.id);
+  assert.ok(!calcularInicioAlejandra(db).tarjetas.some(x => x.id === r.data.id && x.tipo === 'alta_otro'), 'ni autorizada');
 });
 
 test('ALTA-3: mismas placas que una unidad activa -> pregunta; si es otro siniestro, se crea', async () => {

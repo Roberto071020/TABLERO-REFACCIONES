@@ -185,8 +185,9 @@ function tarjetaDeUnidad(db, s, hoy, contexto){
     const tel = whatsappFaseA.normalizarTelefonoMX(s.cliente_telefono);
     if(enPiso) return { ...base, tipo:'alta_otro', orden:2, color:'ambar', en_piso:true, telefono: tel.valido ? tel.local : null,
       motivo:`Registrada por ${s.alta_rapida_por}: ya está aquí, falta recibirla (inventario y datos del cliente)` };
-    if(!cita) return { ...base, tipo:'alta_otro', orden:2, color:'azul', en_piso:false, telefono: tel.valido ? tel.local : null,
-      motivo:`Registrada por ${s.alta_rapida_por}: se fue circulando. Confirma sus datos con el cliente y agéndale cita` };
+    // 28-nov-2026 (Roberto: "Las de por valuar no pueden tener cita" y "habíamos quedado que la cita la ibas a sugerir
+    // (en caso de que no la tenga) cuando se tuviera cierto porcentaje de refacciones"): en tránsito esta tarjeta ya no
+    // pide cita; la cita sale sola en "Agendar reingresos" cuando llega el 90% de las piezas. Solo queda la de piso.
   }
 
   // 2b) ALTA POR VOLANTE (19-nov-2026, Roberto): asignada por la aseguradora, todavía no llega y sin cita para hoy.
