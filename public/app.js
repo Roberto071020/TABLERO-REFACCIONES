@@ -1062,6 +1062,7 @@ async function viewInicioBeto(){
       })() : `<div style="margin-bottom:10px;"><span class="badge ${colorMotivo(x)}">${esc(motivo)}</span> <b style="margin-left:4px;">${esc(LABEL[x.estado_produccion] || 'Sin iniciar')}</b></div>`}
       ${patioLineaBeto(x.id)}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn small secondary" onclick="abrirAvisoCliente(${x.id}, ${esc(JSON.stringify(x.vehiculo || x.numero))})">📣 Aviso al cliente</button>
         ${patio ? `<button class="btn small secondary" onclick="betoAsignar(${x.id}, '${esc(x.vehiculo || x.numero).replace(/'/g, '&#39;')}')">👷 Asignar</button>` : ''}
         ${x.ot_archivo_id ? `<a class="btn small secondary" href="/api/archivos/${x.ot_archivo_id}/descargar?ver=1" target="_blank">📄 Ver OT</a><button class="btn small secondary" onclick="FotosSC.compartirOt(${x.ot_archivo_id}, '${esc(x.numero)}')">📤 WhatsApp</button>` : '<span class="badge gris">Sin OT</span>'}
         ${!x.fecha_entrega_prevista && !x.en_transito ? `<button class="btn small secondary" onclick="abrirFormFechaEntrega(${x.id})">📅 Poner fecha</button>` : ''}
@@ -1079,6 +1080,7 @@ async function viewInicioBeto(){
     ${tarjeta(reingresos, 'Reingresos por llegar', 'azul', 'reingresos')}
     ${patio ? `<div class="card ${patio.llegaron < patio.total ? 'ambar' : 'verde'}" onclick="betoVerPatio()"><div class="num">${patio.llegaron} de ${patio.total}</div><div class="label">Patio hoy</div></div>` : ''}
   </div>
+  <button class="btn secondary" style="width:100%;margin:4px 0 8px;" onclick="abrirAvisoCliente()">📣 Aviso al cliente (batería, llantas…)</button>
   ${filtro ? '' : seccionCalidad(calidad)}
   <div id="beto-unidades">
   ${filtro ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 0 2px;">
@@ -1216,6 +1218,7 @@ async function viewInicioAlejandra(){
   <p class="subtle" style="margin-top:0;">Esto es lo que tienes que hacer hoy, en este orden. Toca el botón de cada unidad y sigue los pasos.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
   ${seccionPorRetirar()}
+  ${seccionAvisosCliente()}
   <div class="grid-cards">
     ${tarjetaNum(n.entregas, 'Entregas de hoy', n.entregas ? 'rojo' : 'verde', 'entregar')}
     ${tarjetaNum(n.citas, 'Citas de hoy', 'azul', 'recibir')}
@@ -1556,7 +1559,9 @@ let ALE_ENT = null;
 async function aleEntregar(id){
   try{
     const s = await api('GET', '/api/siniestros/' + id);
-    ALE_ENT = { id, s, d: { receptor: s.cliente_nombre || '', ine: '', deducible: s.deducible_aplica ? '' : 'no_aplica', km: '', gasolina: '', llaves: '', finiquito: '', encuesta: '', correo: s.cliente_correo || '', motivo: '', pendiente: '', vale: '' } };
+    // 30-nov-2026: avisos del taller que el cliente todavía no contesta (batería, llantas...).
+    const hz = await api('GET', '/api/hallazgos-cliente?siniestro_id=' + id, null, { silent: true }).catch(() => ({ avisos: [] }));
+    ALE_ENT = { id, s, hallazgos: hz.avisos || [], d: { receptor: s.cliente_nombre || '', ine: '', deducible: s.deducible_aplica ? '' : 'no_aplica', km: '', gasolina: '', llaves: '', finiquito: '', encuesta: '', correo: s.cliente_correo || '', motivo: '', pendiente: '', vale: '' } };
     aleEntregarPaso();
   }catch(e){}
 }
@@ -1568,6 +1573,7 @@ function aleEntregarPaso(){
   showModal(`
     <h3>Entregar unidad</h3>
     <p class="subtle" style="margin-top:0;">${esc(s.vehiculo || '')} · ${esc(s.placas || '')} · ${esc(s.aseguradora || '')}</p>
+    ${(ALE_ENT.hallazgos || []).length ? `<div class="section" style="margin:0 0 10px;padding:10px;border-left:4px solid #f59e0b;">⚠ <b>Antes de entregar, coméntale al cliente:</b>${ALE_ENT.hallazgos.map(h => `<div>🔧 ${esc(h.descripcion)}</div>`).join('')}<div class="subtle">Todavía no está anotada su respuesta. Anótala en "Avisos del taller para el cliente".</div></div>` : ''}
     <p>Revisa cada punto con el cliente, en este orden:</p>
     ${fila(1, '¿Quién recibe la unidad?', `<input id="ale_ent_receptor" value="${esc(d.receptor)}">`)}
     ${fila(2, '¿Mostró su INE?', `<div style="display:flex;gap:6px;">${opc('ine','si','Sí')} ${opc('ine','no','No')}</div>`)}
@@ -1676,6 +1682,101 @@ async function pintarPorRetirar(){
 async function marcarRetirada(id, nombre){
   if(!confirm(`¿${nombre} ya salió del taller?`)) return;
   try{ await api('POST', `/api/retiros/${id}/retirada`, {}); toast('Listo: ya no aparece por retirar.', 'success'); pintarPorRetirar(); }catch(e){}
+}
+/* ===================== Aviso al cliente: fallas ajenas al siniestro (30-nov-2026) =====================
+   Roberto: "Que sugieres para esos casos como lo de la batería" (Beto en el grupo: "pedirle al dueño del kwid que su
+   batería no sirve ya no retiene carga"). Beto/Orlando lo registran aquí (foto opcional); a Ale le sale en su inicio
+   con el mensaje armado, anota qué contestó el cliente y, si sigue sin respuesta, se lo recuerda al entregar.
+   Ver server/hallazgosCliente.js. */
+const HALLAZGO_EJEMPLOS = ['La batería ya no retiene carga', 'Llantas lisas', 'Balatas gastadas', 'Foco fundido'];
+let HALLAZGO = null;
+async function abrirAvisoCliente(sid, nombre){
+  HALLAZGO = { sid: sid || null, nombre: nombre || '', unidades: null, filtro: '' };
+  if(!sid){
+    try{ HALLAZGO.unidades = (await api('GET', '/api/hallazgos-cliente/unidades')).unidades; }catch(e){ return; }
+  }
+  pintarAvisoCliente();
+}
+function pintarAvisoCliente(){
+  const h = HALLAZGO;
+  const desc = document.getElementById('hz_desc') ? document.getElementById('hz_desc').value : (h.desc || '');
+  h.desc = desc;
+  let selector = '';
+  if(!h.sid){
+    const q = h.filtro.toLowerCase();
+    const lista = h.unidades.filter(u => !q || [u.vehiculo, u.numero, u.placas].some(v => String(v || '').toLowerCase().includes(q))).slice(0, 30);
+    selector = `<div class="field"><label><b>1.</b> ¿Qué unidad?</label>
+      <input id="hz_buscar" placeholder="Busca por carro, placas o siniestro" value="${esc(h.filtro)}" oninput="HALLAZGO.filtro=this.value;pintarAvisoCliente();setTimeout(()=>{const e=document.getElementById('hz_buscar');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},0)">
+      <div style="max-height:220px;overflow:auto;margin-top:6px;">${lista.map(u => `<div class="section" style="margin:4px 0;padding:10px;cursor:pointer;" onclick="HALLAZGO.sid=${u.id};HALLAZGO.nombre=${esc(JSON.stringify(u.vehiculo || u.numero))};pintarAvisoCliente()">
+        <b>${esc(u.vehiculo || u.numero)}</b> <span class="subtle">(${esc(u.numero)})${u.placas ? ' · ' + esc(u.placas) : ''}</span></div>`).join('') || '<div class="empty">No encontré esa unidad.</div>'}</div></div>`;
+  }
+  showModal(`
+    <h3>📣 Aviso al cliente</h3>
+    <p class="subtle" style="margin-top:0;">Para fallas que no entran en el siniestro (batería, llantas, balatas…). Le llega a Ale para que se lo diga al cliente.</p>
+    ${h.sid ? `<p><b>${esc(h.nombre)}</b>${h.unidades ? ` <span class="link" onclick="HALLAZGO.sid=null;pintarAvisoCliente()">cambiar</span>` : ''}</p>` : selector}
+    ${h.sid ? `<div class="field"><label><b>${h.unidades ? 2 : 1}.</b> ¿Qué encontraste?</label>
+      <textarea id="hz_desc" rows="3" placeholder="Ej. la batería ya no retiene carga">${esc(desc)}</textarea>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${HALLAZGO_EJEMPLOS.map(t => `<button type="button" class="btn small secondary" onclick="document.getElementById('hz_desc').value=${esc(JSON.stringify(t))}">${esc(t)}</button>`).join('')}</div></div>` : ''}
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closeModal()">Cancelar</button>
+      ${h.sid ? `<button class="btn" onclick="guardarAvisoCliente()">Enviar a Ale</button>` : ''}
+    </div>`);
+}
+async function guardarAvisoCliente(){
+  const desc = (document.getElementById('hz_desc').value || '').trim();
+  if(!desc){ toast('Escribe qué encontraste.', 'error'); return; }
+  try{ await api('POST', '/api/hallazgos-cliente', { siniestro_id: HALLAZGO.sid, descripcion: desc }); }catch(e){ return; }
+  const sid = HALLAZGO.sid;
+  showModal(`
+    <h3>✅ Listo, ya le llegó a Ale</h3>
+    <p>Si tienes una foto (por ejemplo, del probador de batería o de la llanta), agrégala: Ale se la puede mandar al cliente.</p>
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closeModal()">Terminar</button>
+      <button class="btn" onclick="FotosSC.abrirSubirFotos(${sid}, 'aviso_cliente', { titulo:'Foto para el cliente' })">📷 Agregar foto</button>
+    </div>`);
+}
+
+function seccionAvisosCliente(){ setTimeout(pintarAvisosCliente, 0); return '<div id="avisosCliente"></div>'; }
+async function pintarAvisosCliente(){
+  const caja = document.getElementById('avisosCliente'); if(!caja) return;
+  let d; try{ d = await api('GET', '/api/hallazgos-cliente', null, { silent: true }); }catch(e){ return; }
+  const lista = d.avisos || [];
+  HALLAZGOS_ALE = lista;
+  if(!lista.length){ caja.innerHTML = ''; return; }
+  caja.innerHTML = seccionInicio('avisos-cliente', '📣 Avisos del taller para el cliente', 'Beto u Orlando encontraron algo que no entra en el seguro. Díselo al cliente y anota qué contestó.', lista,
+    (h, i) => { i = lista.indexOf(h); return cajaInicio(`${encabezadoUnidad(h.siniestro_id, h.vehiculo, h.numero, [h.placas, h.cliente_nombre, h.aseguradora].filter(Boolean).map(esc).join(' · '), h.creado_en)}
+      <div style="margin-bottom:6px;font-size:15px;">🔧 <b>${esc(h.descripcion)}</b></div>
+      <div class="subtle" style="margin-bottom:8px;">${h.registrado_por ? 'Lo encontró ' + esc(h.registrado_por) : ''}${h.entregada ? ' · <b>La unidad ya se entregó</b>' : ''}</div>
+      <div style="margin-bottom:10px;">${h.estado === 'por_avisar' ? '<span class="badge ambar">Falta avisarle</span>' : `<span class="badge azul">Ya se le avisó: falta su respuesta</span>`}
+        ${h.fotos.length ? ` <button class="btn small secondary" onclick="FotosSC.compartirFotos(${JSON.stringify(h.fotos)}, 'Foto para el cliente')">📤 Mandar foto (${h.fotos.length})</button>` : ''}</div>
+      ${h.estado === 'por_avisar' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        ${h.telefono ? `<button class="btn" onclick="hzAvisarWhatsapp(${i})">📲 Avisar por WhatsApp</button>`
+          : `<span class="badge rojo">Falta el teléfono del cliente</span> <button class="btn small secondary" onclick="abrirFormEditarSiniestro(${h.siniestro_id})">Capturar teléfono</button>`}
+        <button class="btn secondary" onclick="hzAvisado(${h.id})">✔ Ya se lo dije</button></div>` : ''}
+      <div class="subtle" style="margin-bottom:4px;">¿Qué contestó?</div>
+      <input id="hz_nota_${h.id}" placeholder="Nota (opcional), ej. la trae el viernes" style="margin-bottom:6px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn small secondary" onclick="hzRespuesta(${h.id}, 'trae')">Lo trae él</button>
+        <button class="btn small secondary" onclick="hzRespuesta(${h.id}, 'conseguimos')">Se lo conseguimos</button>
+        <button class="btn small secondary" onclick="hzRespuesta(${h.id}, 'no_quiere')">No quiere</button>
+      </div>`); });
+}
+let HALLAZGOS_ALE = [];
+async function hzAvisarWhatsapp(i){
+  const h = HALLAZGOS_ALE[i]; if(!h) return;
+  window.open(linkWhatsapp(h.telefono, h.mensaje), '_blank');
+  try{ await api('POST', `/api/hallazgos-cliente/${h.id}/avisado`, { medio: 'whatsapp' }, { silent: true }); }catch(e){}
+  pintarAvisosCliente();
+}
+async function hzAvisado(id){
+  try{ await api('POST', `/api/hallazgos-cliente/${id}/avisado`, { medio: 'persona' }); toast('Anotado. Cuando conteste, marca su respuesta.', 'success'); }catch(e){ return; }
+  pintarAvisosCliente();
+}
+async function hzRespuesta(id, respuesta){
+  const n = document.getElementById('hz_nota_' + id);
+  try{ await api('POST', `/api/hallazgos-cliente/${id}/respuesta`, { respuesta, nota: n ? n.value : '' }); }catch(e){ return; }
+  toast(respuesta === 'conseguimos' ? 'Anotado. Avísale a Daniela para conseguirlo.' : 'Anotado.', 'success', 5000);
+  pintarAvisosCliente();
 }
 function cajaInicio(contenido){ return `<div class="section" style="margin:8px 0;padding:14px;">${contenido}</div>`; }
 // 13-nov-2026 (Orlando, aprobado por Roberto): "que todos los cambios... lleven fecha y no. siniestro" -> todas las
@@ -1971,6 +2072,7 @@ async function viewInicioOrlando(){
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre) || 'Orlando')} 👋</h2>
   <p class="subtle" style="margin-top:0;">Esto es lo que tienes que hacer, en este orden. Toca el botón de cada unidad.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
+  <button class="btn secondary" style="width:100%;margin:4px 0 8px;" onclick="abrirAvisoCliente()">📣 Aviso al cliente (batería, llantas…)</button>
   <div class="grid-cards">
     ${tarjetaNumeroInicio(n.revisar, 'Por revisar', n.revisar ? 'ambar' : 'verde', 'revisar')}
     ${tarjetaNumeroInicio(n.desarme, 'Esperando desarme', n.desarme ? 'azul' : 'verde', 'desarme')}

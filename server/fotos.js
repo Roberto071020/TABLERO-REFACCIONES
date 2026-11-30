@@ -17,9 +17,9 @@ const UPLOAD_DIR = process.env.DATA_DIR ? path.join(process.env.DATA_DIR, 'uploa
 // 6-nov-2026: 'reautorizacion' = fotos editadas que Orlando sube para pedir que se autoricen piezas no autorizadas.
 // 12-nov-2026: 'paro' = evidencia que toma el técnico de patio al detenerse por pieza mal surtida o daño oculto.
 // 18-nov-2026: 'vale' = foto del vale que firma el cliente cuando se entrega con algo pendiente (Roberto: "la foto no estaría mal").
-const ETAPAS_FOTO = ['recepcion','mecanica','en_laminado','preparacion','pintura','armado','pulido','lavado','terminado','reautorizacion','paro','pieza_mal','vale','otra'];
+const ETAPAS_FOTO = ['recepcion','mecanica','en_laminado','preparacion','pintura','armado','pulido','lavado','terminado','reautorizacion','paro','pieza_mal','vale','aviso_cliente','otra'];
 const ETIQUETA_ETAPA_FOTO = { recepcion:'Recepción', mecanica:'Mecánica', en_laminado:'Hojalatería', preparacion:'Preparación',
-  pintura:'Pintura', armado:'Armado', pulido:'Pulido', lavado:'Lavado', terminado:'Terminado', reautorizacion:'Fotos editadas (reautorización)', paro:'Evidencia de patio (paro)', pieza_mal:'Pieza mal surtida', vale:'Vale de pendiente', otra:'Otras' };
+  pintura:'Pintura', armado:'Armado', pulido:'Pulido', lavado:'Lavado', terminado:'Terminado', reautorizacion:'Fotos editadas (reautorización)', paro:'Evidencia de patio (paro)', pieza_mal:'Pieza mal surtida', vale:'Vale de pendiente', aviso_cliente:'Aviso al cliente', otra:'Otras' }; // aviso_cliente: 30-nov-2026
 
 // Etapas de producción que exigen al menos una foto ANTES de poder salir de ellas. Pulido y lavado quedan
 // opcionales (no dejan evidencia útil para la aseguradora); se pueden agregar aquí si se decide lo contrario.

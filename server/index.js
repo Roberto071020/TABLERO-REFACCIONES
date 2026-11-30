@@ -137,6 +137,7 @@ app.use('/api/patio', require('./routes/patio')); // 12-nov-2026: personal de pa
 app.use('/api/calidad', require('./routes/calidad')); // 12-nov-2026: checklist de calidad digital por OT, desde el celular // 11-nov-2026: activar/probar avisos push en el celular
 app.use('/api/mi-pantalla', require('./routes/miPantalla')); // 27-nov-2026: tema y tamaño de letra por persona
 app.use('/api/retiros', require('./routes/retiros')); // 27-nov-2026: PT y "No reparar" que siguen en el taller
+app.use('/api/hallazgos-cliente', require('./routes/hallazgosCliente')); // 30-nov-2026: aviso al cliente (batería, llantas...)
 app.use('/api/inicio-roberto', require('./routes/inicioRoberto')); // 7-nov-2026: pantalla de inicio de Roberto
 
 // ---- Frontend estático ----
