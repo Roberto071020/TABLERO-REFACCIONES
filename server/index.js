@@ -57,6 +57,11 @@ app.use('/api', (req, res, next) => {
 app.post('/api/auth/login', login);
 app.post('/api/auth/logout', logout);
 app.get('/api/auth/me', me);
+// 30-nov-2026 (Roberto: "Hazlo"): Orlando tenía la pestaña abierta desde hace días y seguía con una versión vieja del
+// tablero (sin número de siniestro ni botones nuevos). La pantalla pregunta aquí cada pocos minutos qué versión está
+// publicada y, si cambió, se recarga sola. En Render es el commit desplegado; si no existe, la hora en que arrancó.
+const VERSION_PUBLICADA = process.env.RENDER_GIT_COMMIT || String(Date.now());
+app.get('/api/version', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ version: VERSION_PUBLICADA }); });
 app.post('/api/auth/usuarios', requireAuth, requireRole('admin'), crearUsuario);
 app.post('/api/auth/usuarios/:id/reset-password', requireAuth, requireRole('admin'), resetPassword);
 app.post('/api/auth/usuarios/:id/baja', requireAuth, requireRole('admin'), darDeBaja);

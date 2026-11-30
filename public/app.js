@@ -134,6 +134,32 @@ function showModal(html, wide=false){
 }
 function closeModal(){ document.getElementById('modalRoot').innerHTML=''; }
 
+/* ===================== Recarga automática con cada versión nueva (30-nov-2026) =====================
+   Roberto: "Hazlo". Quien deja la pestaña abierta días se quedaba con la versión vieja (los datos sí se actualizaban,
+   los cambios no). Cada 3 minutos y al volver a la pestaña se pregunta la versión publicada; si cambió, se avisa y se
+   recarga. Si hay una ventana abierta (puede estar capturando algo), espera a que la cierre. La sesión no se pierde. */
+let VERSION_CARGADA = null, RECARGA_PENDIENTE = false;
+async function revisarVersion(){
+  try{
+    const r = await fetch('/api/version', { cache:'no-store' }); if(!r.ok) return;
+    const { version } = await r.json();
+    if(!VERSION_CARGADA){ VERSION_CARGADA = version; return; }
+    if(version !== VERSION_CARGADA) RECARGA_PENDIENTE = true;
+  }catch(e){ /* sin internet: se vuelve a intentar después */ }
+  if(RECARGA_PENDIENTE && !document.querySelector('#modalRoot .overlay')){
+    toast('Hay una versión nueva del tablero. Actualizando…', 'success');
+    setTimeout(() => location.reload(), 1500);
+  }
+}
+// Arranca solo ya con sesión iniciada (en la pantalla de acceso no hace falta).
+let REVISION_VERSION_ACTIVA = false;
+function iniciarRevisionVersion(){
+  if(REVISION_VERSION_ACTIVA) return; REVISION_VERSION_ACTIVA = true;
+  revisarVersion();
+  setInterval(revisarVersion, 3 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') revisarVersion(); });
+}
+
 /* ===================== LOGIN ===================== */
 function renderLogin(){
   document.getElementById('topHeader').classList.add('hidden');
@@ -163,6 +189,7 @@ async function hacerLogin(){
     document.getElementById('footerNote').classList.remove('hidden');
     document.getElementById('userChip').textContent = currentUser.nombre;
     aplicarMiPantalla(); // 27-nov-2026
+    iniciarRevisionVersion(); // 30-nov-2026
     goTo('inicio');
   }catch(e){
     document.getElementById('loginError').textContent = e.message;
@@ -6878,6 +6905,7 @@ async function crearRespaldoAhora(){
     document.getElementById('footerNote').classList.remove('hidden');
     document.getElementById('userChip').textContent = currentUser.nombre;
     aplicarMiPantalla(); // 27-nov-2026
+    iniciarRevisionVersion(); // 30-nov-2026
     render();
   }catch(e){
     renderLogin();
