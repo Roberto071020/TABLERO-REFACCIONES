@@ -1597,4 +1597,8 @@ require('./retiros').asegurarColumnas(db);
 // 28-nov-2026: PT evidente desde la revisión de Orlando (ver server/ptEvidente.js).
 require('./ptEvidente').asegurarColumnas(db);
 
+// 30-nov-2026 (Roberto): cerrar los vales abiertos con "ninguno" (no había nada pendiente).
+try{ const n = require('./valesPendientes').cerrarValesSinPendiente(db); if(n) console.log(`Vales "ninguno" cerrados: ${n}`); }
+catch(e){ console.error('No se pudieron cerrar los vales "ninguno":', e.message); }
+
 module.exports = db;

@@ -49,6 +49,8 @@ router.post('/', requireAuth, requireRole(...ROLES_EDICION), (req, res)=>{
   const siniestro = db.prepare('SELECT id, fecha_entrega_real FROM siniestros WHERE id = ?').get(b.siniestro_id);
   if(!siniestro) return res.status(400).json({ error:'El expediente indicado no existe.' });
   if(!b.pieza_pendiente || !String(b.pieza_pendiente).trim()) return res.status(400).json({ error:'Indica qué pieza quedó pendiente.' });
+  // 30-nov-2026 (Roberto): "ninguno" no es un pendiente; no se abre vale.
+  if(require('../valesPendientes').esSinPendiente(b.pieza_pendiente)) return res.status(400).json({ error:'Si no quedó nada pendiente, entrega la unidad sin vale.' });
 
   const info = db.prepare(`INSERT INTO vales_pendientes (siniestro_id,pieza_pendiente,fecha_entrega_vehiculo,fecha_estimada_llegada,estado,notas,creado_por)
     VALUES (?,?,?,?,?,?,?)`)

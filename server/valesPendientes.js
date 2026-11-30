@@ -27,9 +27,39 @@ function tieneValePendiente(db, siniestroId){
   return !!db.prepare(`SELECT 1 FROM vales_pendientes WHERE siniestro_id = ? AND estado = 'pendiente' LIMIT 1`).get(siniestroId);
 }
 
+// 30-nov-2026 (Roberto): "las entregadas con pendiente y que el pendiente es ninguno, ahi lo marca porque no se ha
+// actualizado su cita de ingreso?". Un VALE que dice "ninguno", "no", "n/a" o "-" no es un pendiente real.
+const SIN_PENDIENTE = /^(ningun[oa]?|nada|no|n\/?a|na|sin pendientes?|-+|\.+|0)$/i;
+function esSinPendiente(texto){
+  const t = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  return !t || SIN_PENDIENTE.test(t);
+}
+// Cierra (cancela) los vales que se abrieron con "ninguno" antes de esta regla. Idempotente; se corre al arrancar.
+function cerrarValesSinPendiente(db){
+  const filas = db.prepare(`SELECT id, pieza_pendiente FROM vales_pendientes WHERE estado = 'pendiente'`).all().filter(v => esSinPendiente(v.pieza_pendiente));
+  if(!filas.length) return 0;
+  const { registrarAuditoria } = require('./utils');
+  for(const v of filas){
+    db.prepare(`UPDATE vales_pendientes SET estado='cancelado', resuelto_en=datetime('now'), actualizado_en=datetime('now') WHERE id=?`).run(v.id);
+    registrarAuditoria(db, { entidad_tipo:'vale_pendiente', entidad_id:v.id, accion:'vale_cancelado_sin_pendiente', campo:'estado',
+      valor_anterior:'pendiente', valor_nuevo:`Cerrado automático: el vale decía "${v.pieza_pendiente}" (no había nada pendiente)`, usuario:null });
+  }
+  return filas.length;
+}
+
+// 30-nov-2026 (Roberto): la cita que cuenta para el vale es la que se agenda DESPUÉS de entregar. La cita de ingreso
+// (del día de la entrega o anterior) ya no aplica: sin cita nueva, la unidad sale como "Sin cita para instalar".
+function citaDelVale(s){
+  const cita = f10(s.cita_fecha);
+  const entrega = f10(s.fecha_entrega_real) || f10(s.fecha_entrega_vehiculo);
+  if(!cita) return '';
+  if(entrega && cita <= entrega) return '';
+  return cita;
+}
+
 // Estado de la cita para instalar lo pendiente.
 function estadoCita(s, hoy){
-  const cita = f10(s.cita_fecha);
+  const cita = citaDelVale(s);
   if(!cita) return { estado:'sin_cita', texto:'Sin cita para instalar' };
   const llego = f10(s.reingreso_recibido_en) && f10(s.reingreso_recibido_en) >= cita;
   if(llego) return { estado:'llego', texto:'Ya llegó: falta instalar' };
@@ -63,4 +93,5 @@ function listarEntregadasConPendiente(db, hoy = hoyMX()){
   }).sort((a, b) => (orden[a.cita.estado] - orden[b.cita.estado]) || ((b.dias_desde_entrega || 0) - (a.dias_desde_entrega || 0)));
 }
 
-module.exports = { ROLES_VALE, pendientesPorUnidad, tieneValePendiente, listarEntregadasConPendiente, estadoCita, hoyMX };
+module.exports = { ROLES_VALE, pendientesPorUnidad, tieneValePendiente, listarEntregadasConPendiente, estadoCita, hoyMX,
+  esSinPendiente, cerrarValesSinPendiente, citaDelVale };

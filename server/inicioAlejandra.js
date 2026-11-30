@@ -157,8 +157,9 @@ function tarjetaDeUnidad(db, s, hoy, contexto){
 
   // 2) CITAS (primera llegada o reingreso) que todavía no llegan.
   // 18-nov-2026 (Roberto): una unidad ya entregada con vale pendiente también tiene cita (para instalar lo pendiente).
-  const cita = fecha10(s.cita_fecha);
   const vale = contexto.vales ? contexto.vales.get(s.id) : null;
+  // 30-nov-2026 (Roberto): para una entregada con vale solo cuenta la cita agendada después de la entrega.
+  const cita = (entregada && vale) ? require('./valesPendientes').citaDelVale(s) : fecha10(s.cita_fecha);
   if((!entregada || vale) && cita && cita <= hoy){
     const llegoPrimera = !vacio(s.fecha_admision) && fecha10(s.fecha_admision) >= cita;
     const llegoReingreso = !vacio(s.reingreso_recibido_en) && fecha10(s.reingreso_recibido_en) >= cita;

@@ -339,7 +339,8 @@ function analizar(db, texto, { archivarFaltantes = false } = {}){
         r.avisos.push(`Reautorización: Orlando tiene 24 h para mandar fotos editadas de: ${lista}.`); }
     } else if(f.no_autorizadas && String(f.no_autorizadas).trim() && !actual) r.errores.push('La unidad no existe en el tablero.');
     // 18-nov-2026 (Roberto): VALE = lo que quedó pendiente al entregar. Abre el vale (si no está ya abierto con el mismo texto).
-    if(f.vale && String(f.vale).trim()){
+    // 30-nov-2026 (Roberto): VALE = "ninguno"/"no"/"-" no abre vale (ver esSinPendiente en server/valesPendientes.js).
+    if(f.vale && String(f.vale).trim() && !require('./valesPendientes').esSinPendiente(f.vale)){
       const texto = String(f.vale).trim();
       const entregada = nuevo.fecha_entrega_real || (actual && actual.fecha_entrega_real);
       if(!entregada) r.errores.push('Para abrir un vale pendiente, la unidad debe estar entregada (pon también FECHA ENTREGADA).');
