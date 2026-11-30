@@ -3597,7 +3597,10 @@ test('DEP-2: cerrar un siniestro (endpoint /cerrar) lo saca de inmediato de las 
   const p = (await req('POST', '/api/pedidos', { numero: 'DEP2-PED', siniestro_id: s.id, fecha_prevista: '2027-06-01' })).data;
   await req('PATCH', '/api/pedidos/' + p.id, { estatus_operativo: 'Recibido completo' });
   // fecha_entrega_real no se acepta en el POST de alta (es un campo general, se captura después vía PATCH).
-  await req('PATCH', '/api/siniestros/' + s.id, { fecha_entrega_real: '2026-08-31' });
+  // 30-nov-2026: la entrega era fija (31-ago-2026) y al cumplir 90 días el archivo automático la sacaba de la
+  // bandeja antes de cerrar. Ahora es relativa a hoy (ayer) para que la prueba no caduque.
+  const ayer = new Date(Date.now() - 86400000).toISOString().slice(0,10);
+  await req('PATCH', '/api/siniestros/' + s.id, { fecha_entrega_real: ayer });
 
   const antes = await req('GET', '/api/siniestros');
   assert.ok(antes.data.some(x => x.numero === 'DEP2-SIN'), 'sanity: antes de cerrar sí aparece en la bandeja por default');

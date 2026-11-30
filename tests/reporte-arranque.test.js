@@ -167,9 +167,13 @@ test('ACT-1: revisar muestra los cambios sin guardar nada y marca errores por re
 
 test('ACT-2: confirmar guarda, crea los nuevos, registra auditoría y saca de producción a las entregadas', async () => {
   crearSiniestro('ACT-DOS', { estado_produccion:'pintura' });
+  // 30-nov-2026: la promesa era fija (20/11/2026) y al pasar esa fecha la unidad caía en "vencidas" en vez de
+  // "listas para iniciar". Ahora es relativa a hoy (+10 días) para que la prueba no caduque.
+  const promesaIso = dias(10);
+  const promesa = promesaIso.split('-').reverse().join('/');
   const texto = [ENC,
     fila('ACT-DOS','','','','','','','','','','03/11/2026'),
-    fila('ACT-NUEVA','gnp','Jetta','xyz123','PISO','SI','NO','20/11/2026','Sin iniciar','','')
+    fila('ACT-NUEVA','gnp','Jetta','xyz123','PISO','SI','NO',promesa,'Sin iniciar','','')
   ].join('\n');
   // Por HTTP, como lo usará Roberto (requiere admin/jefe).
   cookie = '';
@@ -191,7 +195,7 @@ test('ACT-2: confirmar guarda, crea los nuevos, registra auditoría y saca de pr
   assert.equal(nueva.estado_autorizacion, 'autorizada');
   assert.ok(nueva.autorizacion_fecha_respuesta && nueva.autorizador);
   assert.equal(nueva.requiere_refacciones, 'no');
-  assert.equal(nueva.fecha_entrega_prevista, '2026-11-20');
+  assert.equal(nueva.fecha_entrega_prevista, promesaIso);
   assert.equal(nueva.estado_produccion, 'programado');
   const aud = db.prepare(`SELECT COUNT(*) n FROM auditoria WHERE entidad_tipo='siniestro' AND entidad_id=? AND accion='actualizacion_masiva'`).get(dos.id).n;
   assert.ok(aud >= 3);
