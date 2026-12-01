@@ -47,6 +47,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 
+// 1-dic-2026: las fechas promesa de prueba eran 2026-12-01/02 y al llegar ese día el tablero las tomaba como
+// vencidas (pedía confirmar la fecha). Se movieron a 2027-12 para que las pruebas no caduquen.
 const TEST_DB = path.join(__dirname, '..', 'data', 'test-whatsapp-bandeja-manual-piloto-limpieza.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
@@ -225,7 +227,7 @@ test('WB-PL-6: eliminarExpedientes se cancela por completo (ROLLBACK de todo) si
   // A propósito, se agrega un dato REAL no relacionado con WhatsApp (un pedido) -- simula que este
   // expediente ya no está aislado y no debería borrarse de verdad.
   await login('daniela@serviciocristian.mx', 'ServicioCristian2026-Reset!');
-  const pedido = await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WBPL6', fecha_prevista:'2026-12-01' });
+  const pedido = await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WBPL6', fecha_prevista:'2027-12-01' });
   assert.equal(pedido.status, 201, JSON.stringify(pedido.data));
 
   const antesEventos = db.prepare(`SELECT COUNT(*) n FROM whatsapp_eventos_registrados WHERE siniestro_id=?`).get(s.id).n;

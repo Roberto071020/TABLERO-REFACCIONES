@@ -6,6 +6,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 
+// 1-dic-2026: las fechas promesa de prueba eran 2026-12-01/02 y al llegar ese día el tablero las tomaba como
+// vencidas (pedía confirmar la fecha). Se movieron a 2027-12 para que las pruebas no caduquen.
 // Base de datos de pruebas aislada, para no tocar los datos reales de Daniela.
 const TEST_DB = path.join(__dirname, '..', 'data', 'test.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
@@ -752,7 +754,7 @@ test('REQ-DANIELA-5: cancelar un pedido exige motivo y lo conserva', async () =>
 
 test('REQ-DANIELA-6: dar de alta la primera pieza con proveedor prepara automáticamente un correo de "pedido nuevo", pendiente de aprobación', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'REQ6-SIN', aseguradora: 'Mapfre' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'REQ6-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'REQ6-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   // Triage DEF-009: el correo de "pedido nuevo" ya no se dispara para un pedido vacío — hace falta que
   // tenga al menos una pieza con proveedor asignado (si no, no hay a quién escribirle).
   const provReq6 = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor REQ6', correo: 'contacto@proveedorreq6.mx' })).data;
@@ -794,7 +796,7 @@ test('REQ-DANIELA-7: un pedido con fecha promesa vencida genera correo automáti
 test('REQ-DANIELA-8: solo Daniela/admin pueden aprobar o descartar un correo de la bandeja; aprobar exige destinatario', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'REQ8-SIN', aseguradora: 'GNP' })).data;
   const provReq8 = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor REQ8' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'REQ8-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'REQ8-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Cofre', proveedor_id: provReq8.id });
   const pendientes = (await req('GET', '/api/comunicaciones/pendientes')).data.filas;
   const com = pendientes.find(c => c.pedido_id === p.id && c.disparador === 'pedido_nuevo');
@@ -808,7 +810,7 @@ test('REQ-DANIELA-8: solo Daniela/admin pueden aprobar o descartar un correo de 
   assert.ok(aprobado.data.aprobado_en);
 
   // Descartar: crear otro caso y verificar el permiso.
-  const p2 = (await req('POST', '/api/pedidos', { numero: 'REQ8-PED-2', siniestro_id: s.id, fecha_prevista: '2026-12-02' })).data;
+  const p2 = (await req('POST', '/api/pedidos', { numero: 'REQ8-PED-2', siniestro_id: s.id, fecha_prevista: '2027-12-02' })).data;
   await req('POST', '/api/piezas', { pedido_id: p2.id, descripcion: 'Puerta', proveedor_id: provReq8.id });
   const pendientes2 = (await req('GET', '/api/comunicaciones/pendientes')).data.filas;
   const com2 = pendientes2.find(c => c.pedido_id === p2.id && c.disparador === 'pedido_nuevo');
@@ -828,7 +830,7 @@ test('REQ-DANIELA-9: el resumen diario refleja los correos realmente pendientes 
   const antes = (await req('GET', '/api/reportes/resumen')).data.correosPendientes;
   const s = (await req('POST', '/api/siniestros', { numero: 'REQ9-SIN', aseguradora: 'Inbursa' })).data;
   const provReq9 = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor REQ9' })).data;
-  const p9 = (await req('POST', '/api/pedidos', { numero: 'REQ9-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p9 = (await req('POST', '/api/pedidos', { numero: 'REQ9-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   await req('POST', '/api/piezas', { pedido_id: p9.id, descripcion: 'Salpicadera', proveedor_id: provReq9.id });
   const despues = (await req('GET', '/api/reportes/resumen')).data.correosPendientes;
   assert.ok(despues > antes, 'debe aumentar el conteo de correos pendientes de aprobación');
@@ -1892,7 +1894,7 @@ test('TRIAGE-CARGA-4: el mapeo de estatus de Inpart es editable (GET/POST/PATCH)
 
 test('TRIAGE-CORREO-1: no se puede aprobar un correo con destinatario que no tiene formato de correo válido', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'CORREO-VAL-1', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'CORREO-VAL-1-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'CORREO-VAL-1-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const invalido = await req('POST', '/api/comunicaciones', { pedido_id: p.id, destinatarios: 'esto no es un correo' });
   assert.equal(invalido.status, 400);
   const valido = await req('POST', '/api/comunicaciones', { pedido_id: p.id, destinatarios: 'valido@proveedor.mx' });
@@ -1902,7 +1904,7 @@ test('TRIAGE-CORREO-1: no se puede aprobar un correo con destinatario que no tie
 test('TRIAGE-INDICADOR-1: pedidosSinPiezas cuenta pedidos activos sin ninguna pieza capturada', async () => {
   const antes = (await req('GET', '/api/reportes/resumen')).data.pedidosSinPiezas;
   const s = (await req('POST', '/api/siniestros', { numero: 'IND-SINPZ-1', aseguradora: 'GNP' })).data;
-  await req('POST', '/api/pedidos', { numero: 'IND-SINPZ-1-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' });
+  await req('POST', '/api/pedidos', { numero: 'IND-SINPZ-1-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' });
   const despues = (await req('GET', '/api/reportes/resumen')).data.pedidosSinPiezas;
   assert.equal(despues, antes + 1);
 });
@@ -2130,7 +2132,7 @@ test('TRIAGE-RESPALDO-3: descargar un nombre de respaldo que no existe da 404, n
 
 test('GMAIL-1: enviar un correo por Gmail responde 503 mientras no esté configurado, y el correo sigue disponible para enviarse manualmente', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'GMAIL-1', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'GMAIL-1-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'GMAIL-1-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const com = (await req('POST', '/api/comunicaciones', { pedido_id: p.id, destinatarios: 'proveedor-prueba@ejemplo.mx', asunto: 'Prueba', cuerpo: 'Cuerpo de prueba' })).data;
 
   const envio = await req('POST', '/api/comunicaciones/' + com.id + '/enviar');
@@ -2143,7 +2145,7 @@ test('GMAIL-1: enviar un correo por Gmail responde 503 mientras no esté configu
 
 test('GMAIL-2: solo operativo/admin pueden intentar el envío automático; no se puede enviar un correo que no está aprobado', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'GMAIL-2', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'GMAIL-2-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'GMAIL-2-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const com = (await req('POST', '/api/comunicaciones', { pedido_id: p.id, destinatarios: 'proveedor-prueba@ejemplo.mx' })).data;
 
   await req('POST', '/api/auth/login', { email: 'orlando@serviciocristian.mx', password: 'ServicioCristian2026!' });
@@ -2232,7 +2234,7 @@ test('TRIAGE-CORREO-DEDUP-2: al generarse un nuevo seguimiento automático, el a
 
 test('CORREO-PLANTILLA-1: el cuerpo automático usa el texto exacto pedido, con siniestro/pedido/piezas pendientes', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'PLANT-1', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-1-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-1-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const prov = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor PLANT1', correo: 'contacto@proveedorplant1.mx' })).data;
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Cofre delantero', proveedor_id: prov.id });
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Salpicadera izquierda', proveedor_id: prov.id });
@@ -2253,7 +2255,7 @@ test('CORREO-PLANTILLA-1: el cuerpo automático usa el texto exacto pedido, con 
 
 test('CORREO-PLANTILLA-2: sin proveedor con correo válido, el borrador queda incompleto y bloqueado para aprobar', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'PLANT-2', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-2-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-2-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const provSinCorreo = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor sin correo PLANT2' })).data;
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Puerta trasera', proveedor_id: provSinCorreo.id });
 
@@ -2273,7 +2275,7 @@ test('CORREO-PLANTILLA-2: sin proveedor con correo válido, el borrador queda in
 
 test('CORREO-PLANTILLA-3: las piezas recibidas o canceladas no aparecen en el listado del correo', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'PLANT-3', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-3-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-3-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const prov = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor PLANT3', correo: 'contacto@proveedorplant3.mx' })).data;
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Pieza pendiente', proveedor_id: prov.id });
   const recibida = (await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Pieza ya recibida', proveedor_id: prov.id })).data;
@@ -2290,7 +2292,7 @@ test('CORREO-PLANTILLA-4: la migración corrige un borrador con datos "viejos" (
   const db = require('../server/db');
   const { corregirBorradoresAutomaticosExistentes } = require('../server/utils');
   const s = (await req('POST', '/api/siniestros', { numero: 'PLANT-4', aseguradora: 'Mapfre' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-4-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-4-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const prov = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor PLANT4', correo: 'contacto@proveedorplant4.mx' })).data;
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Facia trasera', proveedor_id: prov.id });
 
@@ -2322,7 +2324,7 @@ test('CORREO-PLANTILLA-4: la migración corrige un borrador con datos "viejos" (
 
 test('CORREO-PLANTILLA-6: reimportar por carga masiva recalcula al instante un borrador ya marcado "Incompleto", sin esperar a un reinicio del servidor', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'PLANT-6', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-6-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-6-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   // Pieza sin proveedor todavía (así llegan muchos pedidos reales antes de que Inpart tenga el dato
   // completo): el borrador automático se genera pero queda "Incompleto", como reportó Daniela.
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Facia delantera', numero_parte: 'PLANT6-NP1' });
@@ -2337,7 +2339,7 @@ test('CORREO-PLANTILLA-6: reimportar por carga masiva recalcula al instante un b
   // para esa misma pieza (mismo numero_pedido / numero_parte).
   const csv = [
     'numero_siniestro,aseguradora,numero_pedido,fecha_prevista,numero_parte,descripcion_pieza,proveedor,correo_proveedor',
-    'PLANT-6,GNP,PLANT-6-PED,2026-12-01,PLANT6-NP1,Facia delantera,Proveedor PLANT6,contacto@proveedorplant6.mx',
+    'PLANT-6,GNP,PLANT-6-PED,2027-12-01,PLANT6-NP1,Facia delantera,Proveedor PLANT6,contacto@proveedorplant6.mx',
   ].join('\n');
   const validado = (await req('POST', '/api/carga-masiva/validar', { csv })).data;
   const confirmar = await req('POST', '/api/carga-masiva/confirmar', { pedidos: validado.pedidos });
@@ -2356,7 +2358,7 @@ test('CORREO-PLANTILLA-5: la migración descarta (no borra) borradores de pedido
   const db = require('../server/db');
   const { corregirBorradoresAutomaticosExistentes } = require('../server/utils');
   const s = (await req('POST', '/api/siniestros', { numero: 'PLANT-5', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-5-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'PLANT-5-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const prov = (await req('POST', '/api/proveedores', { razon_social: 'Proveedor PLANT5', correo: 'contacto@proveedorplant5.mx' })).data;
   const pieza = (await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Ya recibida', proveedor_id: prov.id })).data;
   await req('PATCH', `/api/piezas/${pieza.id}`, { estatus: 'Recibida físicamente' });
@@ -2983,7 +2985,7 @@ test('DANIELA2-1 (A-05): una fecha prevista de hoy o anterior se bloquea y exige
 test('DANIELA2-2 (A-06): la vista de piezas recibidas trae fecha, quién la recibió, proveedor, pedido y siniestro', async () => {
   await req('POST', '/api/auth/login', { email: 'admin@serviciocristian.mx', password: 'ServicioCristian2026!' });
   const s = (await req('POST', '/api/siniestros', { numero: 'D2A06-SIN', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'D2A06-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'D2A06-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const pv = (await req('POST', '/api/proveedores', { razon_social: 'D2A06-Proveedor' })).data;
   const z = (await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Cofre', proveedor_id: pv.id })).data;
   await req('POST', `/api/piezas/${z.id}/recibir`, {});
@@ -3001,7 +3003,7 @@ test('DANIELA2-2 (A-06): la vista de piezas recibidas trae fecha, quién la reci
 test('DANIELA2-3 (A-07): cambiar el estatus de un pedido con motivo lo deja registrado en auditoría', async () => {
   await req('POST', '/api/auth/login', { email: 'admin@serviciocristian.mx', password: 'ServicioCristian2026!' });
   const s = (await req('POST', '/api/siniestros', { numero: 'D2A07-SIN', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'D2A07-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'D2A07-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const r = await req('PATCH', `/api/pedidos/${p.id}`, { estatus_operativo: 'Esperando proveedor', motivo_estatus: 'Proveedor confirmó factura por teléfono.' });
   assert.equal(r.data.estatus_operativo, 'Esperando proveedor');
   const timeline = (await req('GET', `/api/siniestros/${s.id}`)).data;
@@ -3049,8 +3051,8 @@ test('DANIELA2-7 (M-04): el resumen expone cuántos correos quedaron incompletos
 test('DANIELA2-8 (A-04, actualizado 7-sep-2026): la ruta de pedidos sin piezas sigue devolviendo exactamente lo que cuenta el resumen', async () => {
   await req('POST', '/api/auth/login', { email: 'admin@serviciocristian.mx', password: 'ServicioCristian2026!' });
   const s = (await req('POST', '/api/siniestros', { numero: 'D2A04-SIN', aseguradora: 'GNP' })).data;
-  const p1 = (await req('POST', '/api/pedidos', { numero: 'D2A04-PED-SINPZ', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
-  const p2 = (await req('POST', '/api/pedidos', { numero: 'D2A04-PED-CONPZ', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p1 = (await req('POST', '/api/pedidos', { numero: 'D2A04-PED-SINPZ', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
+  const p2 = (await req('POST', '/api/pedidos', { numero: 'D2A04-PED-CONPZ', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   await req('POST', '/api/piezas', { pedido_id: p2.id, descripcion: 'Faro' }); // sin proveedor_id -> estatus 'Sin proveedor'
   const pedidosSinPiezas = (await req('GET', '/api/reportes/pedidos-sin-piezas')).data;
   assert.ok(pedidosSinPiezas.some(f => f.pedido_id === p1.id), 'D2A04-PED-SINPZ (sin ninguna pieza capturada) debe listarse');
@@ -3067,7 +3069,7 @@ test('DANIELA2-8 (A-04, actualizado 7-sep-2026): la ruta de pedidos sin piezas s
 test('PROV2026-1: "Sin proveedor" se retiró del tablero como categoría (sin ruta ni contador dedicados), pero el dato de una pieza sin proveedor sigue intacto y consultable', async () => {
   await req('POST', '/api/auth/login', { email: 'admin@serviciocristian.mx', password: 'ServicioCristian2026!' });
   const s = (await req('POST', '/api/siniestros', { numero: 'PROV2026-SIN', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'PROV2026-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'PROV2026-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   const pieza = (await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Faro' })).data; // sin proveedor_id
 
   // (1) el dato NO se tocó: la pieza capturada sin proveedor conserva su estatus real.
@@ -3102,7 +3104,7 @@ test('DANIELA2-9 (C-03): estado de conexión Gmail visible sin exponer credencia
   assert.ok(!JSON.stringify(estado.data).toLowerCase().includes('password'), 'nunca debe exponer la contraseña de aplicación');
 
   const s = (await req('POST', '/api/siniestros', { numero: 'D2C03-SIN', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'D2C03-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'D2C03-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01' })).data;
   await req('POST', '/api/piezas', { pedido_id: p.id, descripcion: 'Puerta', proveedor_id: 6 });
   const pendientes = (await req('GET', '/api/comunicaciones/pendientes?pageSize=1000')).data.filas;
   const com = pendientes.find(c => c.pedido_id === p.id);
@@ -3118,7 +3120,7 @@ test('DANIELA2-9 (C-03): estado de conexión Gmail visible sin exponer credencia
 test('DANIELA2-10 (C-04): estatus_inpart_actualizado_en solo cambia cuando estatus_inpart específicamente cambia', async () => {
   await req('POST', '/api/auth/login', { email: 'admin@serviciocristian.mx', password: 'ServicioCristian2026!' });
   const s = (await req('POST', '/api/siniestros', { numero: 'D2C04-SIN', aseguradora: 'GNP' })).data;
-  const p = (await req('POST', '/api/pedidos', { numero: 'D2C04-PED', siniestro_id: s.id, fecha_prevista: '2026-12-01', estatus_inpart: 'Aguardando confirmación' })).data;
+  const p = (await req('POST', '/api/pedidos', { numero: 'D2C04-PED', siniestro_id: s.id, fecha_prevista: '2027-12-01', estatus_inpart: 'Aguardando confirmación' })).data;
   assert.ok(p.estatus_inpart_actualizado_en, 'se sella al crear el pedido');
   const marcaInicial = p.estatus_inpart_actualizado_en;
 

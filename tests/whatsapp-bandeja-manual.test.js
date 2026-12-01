@@ -9,6 +9,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 
+// 1-dic-2026: las fechas promesa de prueba eran 2026-12-01/02 y al llegar ese día el tablero las tomaba como
+// vencidas (pedía confirmar la fecha). Se movieron a 2027-12 para que las pruebas no caduquen.
 const TEST_DB = path.join(__dirname, '..', 'data', 'test-whatsapp-bandeja-manual.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
@@ -192,7 +194,7 @@ test('WB-4a: un expediente sin teléfono válido nunca se materializa como accio
 test('WB-4b: una incidencia delicada abierta ANTES de la detección bloquea el mensaje al nacer -- informativo, sin botón', async () => {
   const s = await crearSiniestro({ numero:'WB4B' });
   await login('daniela@serviciocristian.mx', 'ServicioCristian2026-Reset!');
-  const pedido = (await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WB4B', fecha_prevista:'2026-12-01' })).data;
+  const pedido = (await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WB4B', fecha_prevista:'2027-12-01' })).data;
   const proveedor = (await req('POST', '/api/proveedores', { razon_social:'Proveedor WB4B' })).data;
   const pieza = (await req('POST', '/api/piezas', { pedido_id: pedido.id, descripcion:'Espejo', proveedor_id: proveedor.id })).data;
   const inc = await req('POST', '/api/incidencias', { pieza_id: pieza.id, tipo:'incorrecta', descripcion:'Pieza incorrecta' });
@@ -214,7 +216,7 @@ test('WB-4c: una incidencia delicada abierta DESPUÉS de materializado el pendie
   assert.ok(pendiente && pendiente.accionable);
 
   await login('daniela@serviciocristian.mx', 'ServicioCristian2026-Reset!');
-  const pedido = (await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WB4C', fecha_prevista:'2026-12-01' })).data;
+  const pedido = (await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WB4C', fecha_prevista:'2027-12-01' })).data;
   const proveedor = (await req('POST', '/api/proveedores', { razon_social:'Proveedor WB4C' })).data;
   const pieza = (await req('POST', '/api/piezas', { pedido_id: pedido.id, descripcion:'Faro', proveedor_id: proveedor.id })).data;
   await req('POST', '/api/incidencias', { pieza_id: pieza.id, tipo:'danada', descripcion:'Pieza dañada' });
@@ -438,7 +440,7 @@ test('WB-14: un evento bloqueado que se libera tras revisión humana (liberado_p
 
   // 1) Nace bloqueado: incidencia delicada abierta ANTES de que el motor registre el 5.2 (mismo patrón que WB-4b).
   await login('daniela@serviciocristian.mx', 'ServicioCristian2026-Reset!');
-  const pedido = (await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WB14', fecha_prevista:'2026-12-01' })).data;
+  const pedido = (await req('POST', '/api/pedidos', { siniestro_id: s.id, numero:'PED-WB14', fecha_prevista:'2027-12-01' })).data;
   const proveedor = (await req('POST', '/api/proveedores', { razon_social:'Proveedor WB14' })).data;
   const pieza = (await req('POST', '/api/piezas', { pedido_id: pedido.id, descripcion:'Cofre', proveedor_id: proveedor.id })).data;
   const inc = await req('POST', '/api/incidencias', { pieza_id: pieza.id, tipo:'danada', descripcion:'Pieza dañada' });
