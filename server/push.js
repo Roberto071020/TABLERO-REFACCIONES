@@ -65,6 +65,11 @@ function pendientesOrlando(db){
       lista.push({ clave:`reaut-${c.id}-urgente`, titulo:`⏰ Quedan ${c.horas_restantes} h para la reautorización`, cuerpo:`${unidad(c)}: faltan las fotos editadas.` });
     }
   }
+  // 1-dic-2026. Roberto, al ver reautorizaciones vencidas de Orlando: "Mas bien recordarle cada 3 horas" -> mientras
+  // tenga reautorizaciones pendientes, un aviso con todas juntas a las 9, 12, 3 y 6 (el barrido ya respeta el horario
+  // laboral: sábado solo 9 y 12). Se detiene solo cuando las marca como enviadas.
+  const rec = recordatorioReautorizaciones(d.reautorizar.filter(c => !c.con_daniela));
+  if(rec) lista.push(rec);
   for(const x of d.revisar) lista.push({ clave:`revisar-${x.siniestro_id}`, titulo:'🔍 Unidad nueva por revisar', cuerpo:unidad(x) });
   for(const c of d.complementos) lista.push({ clave:`comp-${c.id}`, titulo:'🛠️ Complemento por daño oculto', cuerpo:`${unidad(c)}: ${c.causa || ''}` });
   // 23-nov-2026. Roberto: "que se genere el recordatorio para Orlando que si no termina en tablero no me va a llegar"
@@ -78,6 +83,20 @@ function pendientesOrlando(db){
   return lista;
 }
 const HORAS_RECORDAR_ENVIO = 2;
+
+const HORAS_RECORDATORIO_REAUT = [9, 12, 15, 18];
+function recordatorioReautorizaciones(lista, ahora = Date.now()){
+  if(!lista.length) return null;
+  const mx = new Date(ahora - 6 * 3600000); // Veracruz, UTC-6 todo el año
+  const turno = HORAS_RECORDATORIO_REAUT.filter(h => mx.getUTCHours() >= h).pop();
+  if(turno === undefined) return null;
+  const estado = c => c.horas_restantes == null ? 'en espera' : c.horas_restantes < 0
+    ? `vencida hace ${-c.horas_restantes >= 48 ? Math.floor(-c.horas_restantes / 24) + ' días' : -c.horas_restantes + ' h'}` : `te quedan ${c.horas_restantes} h`;
+  const n = lista.length;
+  return { clave:`reaut-recordatorio-${mx.toISOString().slice(0, 10)}-${turno}`, tag:'reaut-recordatorio',
+    titulo:`🚨 Tienes ${n} reautorizaci${n === 1 ? 'ón pendiente' : 'ones pendientes'}`,
+    cuerpo: lista.map(c => `${c.vehiculo || c.siniestro_numero} (${estado(c)})`).join(', ') };
+}
 
 // ---- 12-nov-2026: avisos para todo el equipo. Roberto: "Los demás también me están pidiendo las notificaciones
 // push" -> aprobó la lista por persona ("Si, nada fuera de días u horarios laborales"). Igual que con Orlando, solo
@@ -316,4 +335,4 @@ function iniciarAvisosPush(db){
 }
 
 module.exports = { asegurarTablas, iniciarAvisosPush, barrido, enviarAUsuario, guardarSuscripcion, quitarSuscripcion, disponiblePara, configurado, enviarReal,
-  enHorarioLaboral, FUENTES, pendientesOrlando, pendientesAlejandra, pendientesDaniela, pendientesBeto, pendientesExtraBeto, pendientesRoberto };
+  enHorarioLaboral, FUENTES, pendientesOrlando, recordatorioReautorizaciones, pendientesAlejandra, pendientesDaniela, pendientesBeto, pendientesExtraBeto, pendientesRoberto };
