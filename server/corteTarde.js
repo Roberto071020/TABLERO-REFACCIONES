@@ -118,6 +118,18 @@ function calcularCorteTarde(db, ahora = new Date()){
     if(e.taller_configurado) sinEntrada = e.personas.filter(p => !p.hora).map(p => p.nombre.split(' ')[0]);
   });
 
+  // 2-dic-2026: en Pits Boca una misma persona hace lo de varias (Carolina: lo de Beto, Daniela y Orlando); sus pendientes
+  // salen juntos, bajo su nombre, en lugar de repetir su nombre en varios bloques.
+  const P = require('./taller').personas;
+  if(P){
+    const unidas = [];
+    for(const p of personas){
+      const nombre = P[p.nombre] || p.nombre;
+      const ya = unidas.find(u => u.nombre === nombre);
+      if(ya) ya.renglones.push(...p.renglones); else unidas.push({ nombre, renglones: [...p.renglones] });
+    }
+    personas.splice(0, personas.length, ...unidas);
+  }
   const datos = { fecha: hoy, fecha_texto: fechaLarga(ahora), personas, sin_entrada: sinEntrada };
   datos.pendientes = personas.reduce((n, p) => n + p.renglones.length, 0);
   datos.texto = textoWhatsApp(datos);
@@ -132,7 +144,7 @@ function textoWhatsApp(d){
     else b.push(`*${p.nombre}:*\n` + p.renglones.map(r => '• ' + r).join('\n'));
   }
   if(d.sin_entrada.length) b.push(`*🕘 Sin registrar entrada:* ${d.sin_entrada.join(', ')}`);
-  b.push('_Generado por SC Control_');
+  b.push(`_Generado por ${require('./taller').app}_`);
   return b.join('\n\n');
 }
 

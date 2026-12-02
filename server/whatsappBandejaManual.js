@@ -41,7 +41,7 @@ const RESERVA_TTL_MINUTOS = 10; // "periodo breve y seguro" -- alcanza para abri
 // en entregas posteriores. Copiado tal cual, sin modificar una sola palabra -- "el texto enviado debe ser
 // exactamente la plantilla acordada".
 const PLANTILLAS_TEXTO = {
-  '5.1': 'Hola, [Nombre]. Te damos la bienvenida a Servicio Cristian. Hemos registrado tu unidad [Vehículo] y, a partir de este momento, te mantendremos informado por este chat individual sobre los avances importantes de tu proceso. Si tienes alguna duda sobre estos avisos, puedes responder directamente por este mismo medio. Gracias por tu confianza.',
+  '5.1': 'Hola, [Nombre]. Te damos la bienvenida a ' + require('./taller').nombre + '. Hemos registrado tu unidad [Vehículo] y, a partir de este momento, te mantendremos informado por este chat individual sobre los avances importantes de tu proceso. Si tienes alguna duda sobre estos avisos, puedes responder directamente por este mismo medio. Gracias por tu confianza.',
   '5.2': 'Tu unidad ya fue revisada y el presupuesto correspondiente fue enviado a autorización de la compañía de seguros. Este proceso puede tomar hasta 72 horas. En cuanto tengamos una respuesta, te lo haremos saber.',
   '5.3': 'Tenemos autorización para continuar con el proceso de tu unidad. En este momento nos encontramos dando seguimiento a la asignación y surtido de las refacciones necesarias. Te mantendremos informado conforme tengamos avances.',
   '5.4': 'Ya contamos con las refacciones necesarias para continuar con el proceso de tu unidad. Es momento de programar su reingreso al taller. Nos pondremos en contacto contigo para acordar la fecha de ingreso.',

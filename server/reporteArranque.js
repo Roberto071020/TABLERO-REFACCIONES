@@ -222,7 +222,7 @@ function textoWhatsApp(d){
     || d.rapidas_sin_tocar.length || d.piezas_vencidas.length || otros.length || (d.transito_para_citar && d.transito_para_citar.length);
   if(!hayAlgo) b.push('✅ Sin vencidos ni bloqueos registrados hoy.');
 
-  b.push('_Generado por SC Control_');
+  b.push(`_Generado por ${require('./taller').app}_`);
   return b.join('\n\n');
 }
 

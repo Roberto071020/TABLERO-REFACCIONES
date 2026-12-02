@@ -6,7 +6,7 @@ const multer = require('multer');
 const db = require('./db');
 const SqliteSessionStore = require('./sqliteSessionStore');
 require('./seed'); // idempotente: crea usuarios/proveedores/caso de prueba solo si no existen
-require('./enriquecerDesdeLibreta').enriquecerDesdeLibreta(); // idempotente: solo rellena campos vacíos en expedientes ya existentes
+if(require('./taller').esSC) require('./enriquecerDesdeLibreta').enriquecerDesdeLibreta(); // 2-dic-2026: la LIBRETA es solo de Servicio Cristian // idempotente: solo rellena campos vacíos en expedientes ya existentes
 require('./resetEmergenciaDaniela').resetEmergenciaDaniela(); // idempotente: corre una sola vez
 require('./backup').programarRespaldosAutomaticos(db); // item 11 del triage: respaldo diario + rotación; no-op en pruebas
 require('./whatsappScheduler').iniciarSchedulerWhatsApp(db); // punto 1 (quinta revisión, 3-sep-2026): barrido independiente, no-op en pruebas
@@ -26,6 +26,9 @@ const app = express();
 // WhatsApp Fase A (server/routes/whatsappFaseA.js, punto 3 de la séptima revisión) para validar la firma
 // HMAC de Meta (X-Hub-Signature-256), que se calcula sobre los bytes exactos recibidos, no sobre el objeto
 // ya parseado. No cambia nada del comportamiento existente para el resto de las rutas.
+// 2-dic-2026: servidor de otro taller (TALLER=pits-boca): su nombre, logo, aseguradoras y personas. En Servicio Cristian no aplica.
+const taller = require('./taller');
+if(!taller.esSC){ const marca = require('./marcaTaller'); app.use(marca.middleware()); app.use('/api', marca.nombresEnApi()); }
 app.use(express.json({ limit: '2mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 // 12-nov-2026: acceso completo de Claude (Roberto: "haz lo necesario para que puedas realizar todo lo que yo te pida sin
 // restricciones"). Va ANTES de la sesión a propósito: usa su propia clave (CLAUDE_TOKEN), no cookies. Ver server/routes/accesoClaude.js.
@@ -153,6 +156,7 @@ app.use(express.static(path.join(__dirname, '..', 'public'), {
 app.use((req, res, next)=>{
   if(req.method !== 'GET') return next();
   if(req.path.startsWith('/api/')) return next();
+  if(!taller.esSC) return require('./marcaTaller').enviarIndex(res);
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 

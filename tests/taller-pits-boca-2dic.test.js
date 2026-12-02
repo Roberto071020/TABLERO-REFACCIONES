@@ -1,0 +1,52 @@
+// 2-dic-2026 (Roberto): "A partir del 8 de diciembre lo de Mapfre se va a Pits Boca ... que ellos también utilicen
+// SC CONTROL de manera independiente". Mismo código, servidor propio con TALLER=pits-boca.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const TEST_DB = path.join(__dirname, '..', 'data', 'test-taller-pits-boca-2dic.db');
+for(const f of [TEST_DB, TEST_DB + '-wal', TEST_DB + '-shm']) if(fs.existsSync(f)) fs.unlinkSync(f);
+process.env.TEST_DB_PATH = TEST_DB;
+process.env.TALLER = 'pits-boca';
+const app = require('../server/index');
+const db = require('../server/db');
+const PORT = 3982;
+const URL = 'http://localhost:' + PORT;
+let server;
+test.before(async () => { await new Promise(r => { server = app.listen(PORT, r); }); });
+test.after(() => { server.close(); delete process.env.TALLER; });
+
+test('PB-1: solo se crea el equipo de Pits Boca (nada de Servicio Cristian)', () => {
+  const u = db.prepare('SELECT email, rol FROM usuarios ORDER BY email').all();
+  const emails = u.map(x => x.email);
+  assert.ok(!emails.some(e => /serviciocristian/.test(e)), 'sin cuentas de Servicio Cristian');
+  assert.ok(!emails.includes('jose.lopez'), 'sin personal de patio de Servicio Cristian');
+  assert.deepEqual(emails, ['carolina.sanchez','cesar.caballero','juanjose.regueiro','melany.silva','roberto','tomas.ramirez']);
+  assert.equal(u.find(x => x.email === 'carolina.sanchez').rol, 'jefe');
+  assert.equal(u.find(x => x.email === 'roberto').rol, 'admin');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM proveedores').get().n, 0, 'sin proveedores de ejemplo');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM siniestros').get().n, 0, 'sin caso de prueba');
+});
+
+test('PB-2: pantallas con nombre, ícono y aseguradoras de Pits Boca', async () => {
+  const html = await (await fetch(URL + '/')).text();
+  assert.match(html, /Pits Boca/); assert.doesNotMatch(html, /Servicio Cristian/);
+  const otra = await (await fetch(URL + '/siniestro/123')).text();
+  assert.match(otra, /Pits Boca/, 'también en rutas de la pantalla');
+  const man = await (await fetch(URL + '/manifest.webmanifest')).json();
+  assert.equal(man.short_name, 'Pits Boca');
+  const js = await (await fetch(URL + '/app.js')).text();
+  assert.match(js, /const ASEGURADORAS = \["Mapfre","GNP"\];/);
+  assert.match(js, /quien:'Carolina'/); assert.match(js, /alejandra:'Melany'/);
+  assert.match(js, /function viewInicioBeto\(/, 'no cambia nombres de funciones');
+  assert.match(js, /'\/api\/reportes\/panorama-beto'/, 'no cambia rutas');
+  const logo = Buffer.from(await (await fetch(URL + '/img/logo.png')).arrayBuffer());
+  assert.ok(logo.equals(fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'pitsboca', 'logo.png'))), 'logo del faro');
+});
+
+test('PB-3: el corte de las 3 junta en Carolina lo de Beto, Daniela y Orlando', () => {
+  const { calcularCorteTarde } = require('../server/corteTarde');
+  const d = calcularCorteTarde(db);
+  assert.deepEqual(d.personas.map(p => p.nombre), ['Carolina', 'Melany']);
+  assert.match(d.texto, /Generado por Pits Boca/);
+});

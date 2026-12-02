@@ -1,9 +1,33 @@
 const bcrypt = require('bcryptjs');
 const db = require('./db');
+const taller = require('./taller');
 
 const TEMP_PASSWORD = 'ServicioCristian2026!';
 
+// 2-dic-2026 (Roberto: "que ellos también utilicen SC CONTROL de manera independiente"). En un servidor que NO es el de
+// Servicio Cristian (TALLER=pits-boca) no se crean los usuarios, proveedores ni el caso de prueba de Servicio Cristian:
+// solo el equipo de ese taller. Igual que con el personal de patio, aquí solo va la contraseña cifrada; Roberto tiene
+// la lista con las contraseñas iniciales. Carolina con rol 'jefe' porque ella hace recepción, fotos, refacciones,
+// producción y calidad (archivo "Pits Boca – Información para SC Control" del 2-dic-2026).
+const USUARIOS_PITS_BOCA = [
+    ["Roberto", "roberto", "admin", null, "$2b$10$N7WE3XYBWF/p0zEQXkRKpuS1Ql6qYdETzcOLVz.qVG1QsOuDbGb3a"],
+    ["Carolina Sánchez Reyes", "carolina.sanchez", "jefe", "Jefe de taller", "$2b$10$88LFNxlbrMIiANkJ6K2J8.DUOeHEyuhIKOWhkW5vCo.rc.AQdNCL."],
+    ["Melany Silva Rueda", "melany.silva", "atencion_cliente", "Asesor de servicio", "$2b$10$rx.oRSIDa0kVuGkadRpMXeNBTxRxqNY0HkzCUuHNvZAvKNsbT7Esi"],
+    ["Juan José Regueiro Testas", "juanjose.regueiro", "consulta", "Gerente general", "$2b$10$pD1XB/gsjpFhih1GZXK6bOOCbpRehuMK7rfI3ESEJgVXUmrENua6W"],
+    ["César Luis Caballero Romero", "cesar.caballero", "tecnico", "Pintor", "$2b$10$eRoOZPdALkg6AA4qxN.BFejraHtcouKBa3ARhghI6QVxa6znWZIw2"],
+    ["Tomás Ramírez Tlazalo", "tomas.ramirez", "tecnico", "Hojalatero", "$2b$10$qw5hicfK7Hn.Od6azeBGYuZt8ErObk5ikMv6BvHFlCvL2efA3qaTu"]
+];
+function seedTallerNuevo(){
+  if(taller.clave !== 'pits-boca') return;
+  for(const [nombre, usuario, rol, puesto, hash] of USUARIOS_PITS_BOCA){
+    if(db.prepare('SELECT 1 FROM usuarios WHERE email = ?').get(usuario)) continue;
+    db.prepare('INSERT INTO usuarios (nombre,email,password_hash,rol,puesto) VALUES (?,?,?,?,?)').run(nombre, usuario, hash, rol, puesto);
+    console.log(`Usuario de ${nombre} creado (rol ${rol}).`);
+  }
+}
+
 function seed(){
+  if(!taller.esSC){ seedTallerNuevo(); return; }
   const count = db.prepare("SELECT COUNT(*) n FROM usuarios WHERE rol != 'tecnico'").get().n; // 9-nov-2026: el personal de patio se da de alta en db.js; no cuenta como "ya hay usuarios"
   if(count > 0){ console.log('Ya existen usuarios; se omite el seed de usuarios.'); }
   else {

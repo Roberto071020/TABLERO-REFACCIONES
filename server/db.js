@@ -1564,7 +1564,8 @@ try{
   ['Jesús Palomares', 'jesus.palomares', 'Mecánico', '$2b$10$Q.YIBPQpquTpGDeqROgiA.rW4ec9RVfvDxl147T0A70uCqIerKHqS'],
   ['Adrián Beiza', 'adrian.beiza', 'Auxiliar de refacciones', '$2b$10$thwvnpEkNTBKurV.xzN1ue5HbvBhK2tRw8d3KkhyVZtOMAXZoj.QO']
   ];
-  for(const [nombre, usuario, puesto, hash] of PATIO){
+  // 2-dic-2026: el personal de patio de Servicio Cristian solo se da de alta en el servidor de Servicio Cristian.
+  if(require('./taller').esSC) for(const [nombre, usuario, puesto, hash] of PATIO){
     if(db.prepare('SELECT 1 FROM usuarios WHERE email = ?').get(usuario)) continue;
     const id = db.prepare(`INSERT INTO usuarios (nombre, email, password_hash, rol, puesto) VALUES (?,?,?,'tecnico',?)`).run(nombre, usuario, hash, puesto).lastInsertRowid;
     db.prepare(`INSERT INTO auditoria (entidad_tipo, entidad_id, accion, usuario_nombre) VALUES ('usuario', ?, 'alta', 'sistema')`).run(id);

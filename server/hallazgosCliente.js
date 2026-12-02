@@ -33,7 +33,7 @@ function mensajeCliente(h){
   const nombre = String(h.cliente_nombre || '').trim().split(/\s+/)[0];
   const desc = String(h.descripcion || '').trim().replace(/[.\s]+$/, '');
   const vehiculo = String(h.vehiculo || '').trim() || 'vehículo';
-  return `Hola${nombre ? ' ' + nombre : ''}, le escribimos de Servicio Cristian. Al revisar su ${vehiculo} encontramos algo que no forma parte de la reparación del seguro: ${desc}. `
+  return `Hola${nombre ? ' ' + nombre : ''}, le escribimos de ${require('./taller').nombre}. Al revisar su ${vehiculo} encontramos algo que no forma parte de la reparación del seguro: ${desc}. `
     + `Se lo comentamos para que esté enterado. ¿Usted lo trae o quiere que se lo consigamos?`;
 }
 
