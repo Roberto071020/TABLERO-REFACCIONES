@@ -434,6 +434,9 @@ async function render(){
     else if(state.view==='pendientes-hoy') app.innerHTML = await viewPendientesHoy();
     else if(state.view==='vales') app.innerHTML = await viewVales();
     else if(state.view==='particulares') app.innerHTML = await viewParticulares();
+    // 3-dic-2026: Daniela desde casa (15-31 dic): Beto y Ale revisan piezas; Dani atiende los avisos a clientes.
+    else if(state.view==='revision-piezas') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewRevisionPiezas(null);
+    else if(state.view==='clientes-ale') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewInicioAlejandra();
     else if(state.view==='kanban') app.innerHTML = await viewKanban();
     else if(state.view==='autosurtidos') app.innerHTML = await viewAutosurtidos();
     else if(state.view==='ov-pendientes-revision') app.innerHTML = await viewOvPendientesRevision();
@@ -497,7 +500,7 @@ function vistaRegistroEntrada(e){
       <p style="font-size:17px;margin-bottom:20px;">Registra tu entrada para empezar el día.</p>
       <button id="btnEntrada" class="btn" style="font-size:20px;padding:16px 26px;width:100%;" onclick="document.getElementById('fotoEntrada').click()">📸 Registrar mi entrada</button>
       <input id="fotoEntrada" type="file" accept="image/*" capture="user" style="display:none;" onchange="enviarEntrada(this)">
-      <p class="subtle" style="margin-top:14px;">Se toma una foto y se revisa que estés en el taller.<br>La entrada es a las ${esc(e.hora_entrada || '9:00')}.</p>
+      <p class="subtle" style="margin-top:14px;">${e.remoto ? '🏠 Estos días registras tu entrada desde casa: solo se toma la foto.' : 'Se toma una foto y se revisa que estés en el taller.'}<br>La entrada es a las ${esc(e.hora_entrada || '9:00')}.</p>
       <div id="msgEntrada" style="margin-top:10px;"></div>
     </div>`;
 }
@@ -527,9 +530,11 @@ async function enviarEntrada(input){
   if(!archivo) return;
   const msg = document.getElementById('msgEntrada'), btn = document.getElementById('btnEntrada');
   const aviso = (t, color) => { msg.innerHTML = `<div class="badge ${color}" style="white-space:normal;font-size:15px;padding:8px 12px;">${esc(t)}</div>`; };
-  btn.disabled = true; aviso('Revisando tu ubicación…', 'azul');
+  // 3-dic-2026: Daniela desde casa (15-31 dic): sin ubicación, solo la foto.
+  const remoto = !!(ENTRADA && ENTRADA.info && ENTRADA.info.remoto);
+  btn.disabled = true; aviso(remoto ? 'Registrando…' : 'Revisando tu ubicación…', 'azul');
   try{
-    const [foto, ubi] = await Promise.all([fotoReducida(archivo), ubicacionActual()]);
+    const [foto, ubi] = await Promise.all([fotoReducida(archivo), remoto ? Promise.resolve({}) : ubicacionActual()]);
     const r = await api('POST', '/api/asistencia/entrada', { ...ubi, foto }, { silent: true });
     ENTRADA = { fecha: hoyLocalISO(), ok: true, info: null };
     if(r.retardo){ toast(`Entrada registrada a las ${r.hora}.`, 'info'); render(); }
@@ -1077,6 +1082,7 @@ async function viewInicioBeto(){
   return `
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre) || 'Beto')} 👋</h2>
   <p class="subtle" style="margin-top:0;">Tus unidades en el orden en que conviene trabajarlas.</p>
+  ${currentUser && currentUser.cubre_piezas ? `<button class="btn" style="width:100%;margin:6px 0 8px;background:#2563eb;" onclick="goTo('revision-piezas')">📦 Revisar piezas que llegan</button>` : ''}
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
   <div class="grid-cards">
     ${tarjeta(vencidas, 'Vencidas', vencidas ? 'rojo' : 'verde', 'vencidas')}
@@ -1222,6 +1228,7 @@ async function viewInicioAlejandra(){
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre) || 'Alejandra')} 👋</h2>
   <p class="subtle" style="margin-top:0;">Esto es lo que tienes que hacer hoy, en este orden. Toca el botón de cada unidad y sigue los pasos.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
+  ${/* 3-dic-2026: 15-31 dic, Ale y Beto revisan las piezas (Daniela desde casa) */ currentUser && currentUser.cubre_piezas ? `<button class="btn" style="width:100%;margin:6px 0 8px;background:#2563eb;" onclick="goTo('revision-piezas')">📦 Revisar piezas que llegan</button>` : ''}
   ${seccionPorRetirar()}
   ${seccionAvisosCliente()}
   <div class="grid-cards">
@@ -1914,6 +1921,8 @@ async function viewInicioDaniela(){
   <p class="subtle" style="margin-top:0;">Aquí solo está lo que sigue pendiente de refacciones, en el orden en que conviene hacerlo. Si una unidad no aparece, sus refacciones están completas.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
   ${/* 3-dic-2026 (Roberto: "que Dani tenga acceso al panorama general del CDR igual que yo") */ currentUser && currentUser.supervisa ? `<button class="btn secondary" style="width:100%;margin-bottom:8px;" onclick="state.resumenCompleto=true;render();">📊 Panorama general del CDR</button>` : ''}
+  ${currentUser && currentUser.atiende_clientes ? `<button class="btn" style="width:100%;margin-bottom:8px;background:#16a34a;" onclick="goTo('clientes-ale')">💬 Avisos a clientes</button>
+    <p class="subtle" style="margin:-2px 0 10px;text-align:center;">Del 15 al 31 de diciembre tú das el seguimiento a clientes; Beto y Ale revisan las piezas que llegan.</p>` : ''}
   ${seccionPorRetirar()}
   <button class="btn" style="width:100%;margin-bottom:12px;" onclick="danLlegoPieza()">📦 Llegó una pieza</button>
   <div class="grid-cards">

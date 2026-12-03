@@ -34,6 +34,8 @@ function asegurarEsquema(db){
 function esAuxiliar(db, usuario){
   if(!usuario) return false;
   if(['admin', 'jefe'].includes(usuario.rol)) return true;
+  // 3-dic-2026: del 15 al 31 de diciembre Beto y Alejandra revisan las piezas (Daniela trabaja desde casa).
+  if(require('./periodoRemoto').cubrePiezas(usuario)) return true;
   const u = db.prepare(`SELECT puesto FROM usuarios WHERE id = ? AND rol = 'tecnico'`).get(usuario.id);
   return !!(u && u.puesto === PUESTO);
 }

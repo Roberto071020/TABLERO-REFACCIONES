@@ -42,7 +42,16 @@ function distanciaM(a, b){
 }
 
 // Revisa ubicación y foto. Regresa { ok:true, distancia } o { ok:false, error, distancia? }.
-function validarEntrada(taller, { lat, lng, precision, foto }){
+function validarEntrada(taller, { lat, lng, precision, foto }, { remoto = false } = {}){
+  // 3-dic-2026: entrada desde casa (Daniela, 15-31 dic): sin candado de ubicación, pero con foto y hora.
+  if(remoto){
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(foto || ''));
+    if(!m) return { ok:false, error:'Falta la foto. Tómala con la cámara al registrarte.' };
+    const buf = Buffer.from(m[1], 'base64');
+    if(buf.length < 2000 || buf.length > FOTO_MAX_BYTES || buf[0] !== 0xFF || buf[1] !== 0xD8) return { ok:false, error:'La foto no es válida. Vuelve a tomarla.' };
+    const n = v => Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null;
+    return { ok:true, distancia:null, lat:n(lat), lng:n(lng), precision:n(precision), buf, remoto:true };
+  }
   if(!taller) return { ok:false, error:'Roberto todavía no marca la ubicación del taller.' };
   lat = Number(lat); lng = Number(lng); precision = Number(precision);
   if(!Number.isFinite(lat) || !Number.isFinite(lng)) return { ok:false, error:'No se recibió tu ubicación. Activa la ubicación del celular y vuelve a intentar.' };

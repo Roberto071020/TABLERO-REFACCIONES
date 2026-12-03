@@ -34,7 +34,8 @@ function login(req, res){
   }
   req.session.user = require('./supervisa').aplicarASesion({ id:u.id, nombre:u.nombre, email:u.email, rol:u.rol }, u);
   registrarAuditoria(db, { entidad_tipo:'usuario', entidad_id:u.id, accion:'login', usuario:req.session.user });
-  res.json({ user: req.session.user });
+  let extra = {}; try{ extra = require('./periodoRemoto').banderas(req.session.user); }catch(e){} // 3-dic-2026
+  res.json({ user: { ...req.session.user, ...extra } });
 }
 function logout(req, res){
   const user = req.session.user;
@@ -43,7 +44,9 @@ function logout(req, res){
 }
 function me(req, res){
   if(!req.session || !req.session.user) return res.status(401).json({ error:'No autenticado.' });
-  res.json({ user: req.session.user });
+  // 3-dic-2026: banderas del periodo de Daniela desde casa (server/periodoRemoto.js); no se guardan en la sesión.
+  let extra = {}; try{ extra = require('./periodoRemoto').banderas(req.session.user); }catch(e){}
+  res.json({ user: { ...req.session.user, ...extra } });
 }
 
 // Solo un admin existente puede crear usuarios nuevos (roles de la sección 3 de la especificación).

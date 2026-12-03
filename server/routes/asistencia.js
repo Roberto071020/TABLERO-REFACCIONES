@@ -16,7 +16,7 @@ router.get('/estado', requireAuth, (req, res) => {
   const requiere = A.requiereRegistro(u) && !!taller;
   const r = db.prepare(`SELECT hora_local, retardo FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, fecha);
   res.json({ fecha, requiere, registrado: !!r, hora: r ? r.hora_local : null, retardo: r ? !!r.retardo : false, racha: r ? A.racha(db, u.id, fecha) : 0,
-    taller_configurado: !!taller, hora_entrada: A.HORA_ENTRADA });
+    taller_configurado: !!taller, hora_entrada: A.HORA_ENTRADA, remoto: require('../periodoRemoto').entradaRemota(u, fecha) });
 });
 
 router.post('/entrada', requireAuth, (req, res) => {
@@ -25,7 +25,8 @@ router.post('/entrada', requireAuth, (req, res) => {
   const { fecha, hora } = A.ahoraMX();
   const ya = db.prepare(`SELECT hora_local, retardo FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, fecha);
   if(ya) return res.json({ ok:true, hora: ya.hora_local, retardo: !!ya.retardo, ya_registrado: true, racha: A.racha(db, u.id, fecha), primero: A.esPrimeroDelDia(db, u.id, fecha) });
-  const v = A.validarEntrada(A.leerTaller(db), req.body || {});
+  const remoto = require('../periodoRemoto').entradaRemota(u, fecha); // 3-dic-2026: Daniela desde casa (15-31 dic)
+  const v = A.validarEntrada(A.leerTaller(db), req.body || {}, { remoto });
   if(!v.ok){
     // Queda constancia de los intentos rechazados (por ejemplo, desde fuera del taller).
     registrarAuditoria(db, { entidad_tipo:'asistencia', entidad_id: u.id, accion:'entrada_rechazada', campo: v.distancia != null ? 'distancia_m' : null,
@@ -38,7 +39,7 @@ router.post('/entrada', requireAuth, (req, res) => {
     const info = db.prepare(`INSERT INTO asistencia (usuario_id, usuario_nombre, fecha, hora_local, retardo, lat, lng, precision_m, distancia_m, foto_ruta, ip, dispositivo)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(u.id, u.nombre, fecha, hora, retardo, v.lat, v.lng, v.precision, v.distancia, foto,
       String(req.ip || ''), String(req.get('user-agent') || '').slice(0, 200));
-    registrarAuditoria(db, { entidad_tipo:'asistencia', entidad_id: info.lastInsertRowid, accion:'entrada', campo:'hora_local', valor_nuevo: hora, usuario: u });
+    registrarAuditoria(db, { entidad_tipo:'asistencia', entidad_id: info.lastInsertRowid, accion: v.remoto ? 'entrada_desde_casa' : 'entrada', campo:'hora_local', valor_nuevo: hora, usuario: u });
   }catch(e){
     if(!String(e).includes('UNIQUE')) throw e; // doble toque: ya quedó registrada
   }

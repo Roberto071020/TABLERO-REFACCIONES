@@ -232,8 +232,14 @@ fuenteBeto.porUsuario = true;
 const conParticulares = (fuente, quien) => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(require('./particulares').pendientesPush(db, quien)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
 // 3-dic-2026 (Roberto: "solo yo confirmaría"): los pagos por confirmar le llegan solo al admin, no al jefe.
 function fuenteAdmin(db){ let l = pendientesRoberto(db); try{ l = l.concat(require('./particulares').pushRoberto(db)); }catch(e){} return l; }
-const FUENTES = { orlando: conPatio(pendientesOrlando, P.pushOrlando), atencion_cliente: conParticulares(pendientesAlejandra, 'alejandra'), operativo: conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'),
-  beto: conParticulares(fuenteBeto, 'beto'), admin: fuenteAdmin, jefe: pendientesRoberto, tecnico: pendientesTecnico };
+// 3-dic-2026: Daniela desde casa (15-31 dic, server/periodoRemoto.js): Beto y Alejandra reciben "piezas entregadas por
+// el proveedor" (ellos las revisan) y Daniela los avisos de clientes de Alejandra (unidad lista, agendar reingreso).
+const conPeriodoRemoto = (fuente, extra) => { const f = (db, u) => { let l = fuente(db, u); try{ if(require('./periodoRemoto').activo()) l = l.concat(extra(db, u)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
+const piezasEntregadas = db => pendientesDaniela(db).filter(a => a.clave.startsWith('rec-'));
+const avisosClientes = db => pendientesAlejandra(db).filter(a => a.clave.startsWith('lista-') || a.clave.startsWith('reing-'));
+const FUENTES = { orlando: conPatio(pendientesOrlando, P.pushOrlando), atencion_cliente: conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas),
+  operativo: conPeriodoRemoto(conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'), avisosClientes),
+  beto: conPeriodoRemoto(conParticulares(fuenteBeto, 'beto'), piezasEntregadas), admin: fuenteAdmin, jefe: pendientesRoberto, tecnico: pendientesTecnico };
 
 // ---- Horario laboral (12-nov-2026, Roberto: "nada fuera de días u horarios laborales"; eligió L-V 9-7, Sáb 9-2).
 // Fuera de horario no se manda nada; lo que surja se avisa al abrir (agrupado si son más de 3).
