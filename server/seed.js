@@ -13,7 +13,7 @@ const USUARIOS_PITS_BOCA = [
     ["Roberto", "roberto", "admin", null, "$2b$10$N7WE3XYBWF/p0zEQXkRKpuS1Ql6qYdETzcOLVz.qVG1QsOuDbGb3a"],
     ["Carolina Sánchez Reyes", "carolina.sanchez", "jefe", "Jefe de taller", "$2b$10$88LFNxlbrMIiANkJ6K2J8.DUOeHEyuhIKOWhkW5vCo.rc.AQdNCL."],
     ["Melany Silva Rueda", "melany.silva", "atencion_cliente", "Asesor de servicio", "$2b$10$rx.oRSIDa0kVuGkadRpMXeNBTxRxqNY0HkzCUuHNvZAvKNsbT7Esi"],
-    ["Juan José Regueiro Testas", "juanjose.regueiro", "consulta", "Gerente general", "$2b$10$pD1XB/gsjpFhih1GZXK6bOOCbpRehuMK7rfI3ESEJgVXUmrENua6W"],
+    ["Juan José Regueiro Testas", "juanjose.regueiro", "jefe", "Gerente general", "$2b$10$pD1XB/gsjpFhih1GZXK6bOOCbpRehuMK7rfI3ESEJgVXUmrENua6W"],
     ["César Luis Caballero Romero", "cesar.caballero", "tecnico", "Pintor", "$2b$10$eRoOZPdALkg6AA4qxN.BFejraHtcouKBa3ARhghI6QVxa6znWZIw2"],
     ["Tomás Ramírez Tlazalo", "tomas.ramirez", "tecnico", "Hojalatero", "$2b$10$qw5hicfK7Hn.Od6azeBGYuZt8ErObk5ikMv6BvHFlCvL2efA3qaTu"],
     // 3-dic-2026. Roberto: "Podríamos hacerlo desde el usuario de Noé ya ahí de momento le tendrían que prestar un teléfono".
@@ -23,7 +23,10 @@ const USUARIOS_PITS_BOCA = [
 function seedTallerNuevo(){
   if(taller.clave !== 'pits-boca') return;
   for(const [nombre, usuario, rol, puesto, hash] of USUARIOS_PITS_BOCA){
-    if(db.prepare('SELECT 1 FROM usuarios WHERE email = ?').get(usuario)) continue;
+    // 3-dic-2026. Roberto aceptó que Juan José haga la revisión final de calidad antes de entregar ("si es así la
+    // dejamos"): pasa de solo consulta a 'jefe'. El rol de esta lista manda para el equipo de Pits Boca.
+    const ya = db.prepare('SELECT id, rol FROM usuarios WHERE email = ?').get(usuario);
+    if(ya){ if(ya.rol !== rol){ db.prepare('UPDATE usuarios SET rol = ? WHERE id = ?').run(rol, ya.id); console.log(`Rol de ${nombre}: ${ya.rol} -> ${rol}.`); } continue; }
     db.prepare('INSERT INTO usuarios (nombre,email,password_hash,rol,puesto) VALUES (?,?,?,?,?)').run(nombre, usuario, hash, rol, puesto);
     console.log(`Usuario de ${nombre} creado (rol ${rol}).`);
   }

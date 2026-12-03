@@ -24,6 +24,7 @@ test('PB-1: solo se crea el equipo de Pits Boca (nada de Servicio Cristian)', ()
   assert.deepEqual(emails, ['carolina.sanchez','cesar.caballero','juanjose.regueiro','melany.silva','noe.artiachi','roberto','tomas.ramirez']);
   assert.equal(u.find(x => x.email === 'carolina.sanchez').rol, 'jefe');
   assert.equal(u.find(x => x.email === 'roberto').rol, 'admin');
+  assert.equal(u.find(x => x.email === 'juanjose.regueiro').rol, 'jefe', 'Juan José revisa calidad final (3-dic)');
   // 3-dic-2026: Noé revisa piezas como auxiliar de refacciones.
   assert.ok(require('../server/revisionPiezas').esAuxiliar(db, { id: db.prepare("SELECT id FROM usuarios WHERE email='noe.artiachi'").get().id, rol:'tecnico' }));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM proveedores').get().n, 0, 'sin proveedores de ejemplo');
@@ -52,6 +53,12 @@ test('PB-4 (3-dic): copia GNP con pitsboca@hotmail.com y Carolina ve Carga masiv
   assert.match(js, /\{k:'carga', label:'Carga masiva', roles:\['operativo','admin','jefe'\]\}/);
   assert.doesNotMatch(js, /roveytia/);
   assert.match(js, /pitsboca@hotmail\.com/);
+});
+
+test('PB-5 (3-dic): al reiniciar, el rol de la lista se corrige (Juan José de consulta a jefe)', () => {
+  db.prepare("UPDATE usuarios SET rol='consulta' WHERE email='juanjose.regueiro'").run();
+  require('../server/seed').seed ? require('../server/seed').seed() : null;
+  assert.equal(db.prepare("SELECT rol FROM usuarios WHERE email='juanjose.regueiro'").get().rol, 'jefe');
 });
 
 test('PB-3: el corte de las 3 junta en Carolina lo de Beto, Daniela y Orlando', () => {
