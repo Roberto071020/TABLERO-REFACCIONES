@@ -60,7 +60,9 @@ test('flujo completo con piezas: Beto captura, Daniela cotiza, Ale cobra anticip
   x = await beto('POST', `/api/particulares/${id}/accion`, { accion:'terminado' });
   assert.equal(x.data.paso, 'cobrar'); assert.equal(x.data.saldo, 4700);
   assert.equal((await ale('POST', `/api/particulares/${id}/accion`, { accion:'entregar' })).status, 400, 'no se entrega sin pago');
-  x = await ale('POST', `/api/particulares/${id}/accion`, { accion:'pago', monto:4700 });
+  // 3-dic-2026: el pago pide la forma (efectivo o transferencia) para que Roberto lo confirme.
+  assert.equal((await ale('POST', `/api/particulares/${id}/accion`, { accion:'pago', monto:4700 })).status, 400, 'sin forma de pago');
+  x = await ale('POST', `/api/particulares/${id}/accion`, { accion:'pago', monto:4700, forma:'efectivo' });
   assert.equal(x.data.paso, 'entregar');
   x = await ale('POST', `/api/particulares/${id}/accion`, { accion:'entregar' });
   assert.equal(x.data.paso, 'entregado');

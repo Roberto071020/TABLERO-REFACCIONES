@@ -57,6 +57,10 @@ function asegurarTabla(db){
     creado_en TEXT NOT NULL DEFAULT (datetime('now')),
     eliminado INTEGER NOT NULL DEFAULT 0
   )`);
+  // 3-dic-2026: confirmación del pago por Roberto (ver pagosPorConfirmar).
+  const cols = db.prepare('PRAGMA table_info(particulares)').all().map(c => c.name);
+  for(const [c, t] of [['pago_forma','TEXT'], ['pago_confirmado_en','TEXT'], ['pago_confirmado_por','TEXT'], ['pago_no_cuadra_nota','TEXT'], ['pago_no_cuadra_en','TEXT']])
+    if(!cols.includes(c)) db.exec(`ALTER TABLE particulares ADD COLUMN ${c} ${t}`);
 }
 
 const hoyMx = (f = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone:'America/Mexico_City', year:'numeric', month:'2-digit', day:'2-digit' }).format(f);
@@ -132,7 +136,7 @@ function obtener(db, id){
 }
 
 // Cada botón de la pantalla es una acción. Regresa los campos que cambian.
-function accion(db, p, a, b){
+function accion(db, p, a, b, usuario){
   const ahora = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const err = m => Object.assign(new Error(m), { status:400 });
   switch(a){
@@ -178,9 +182,26 @@ function accion(db, p, a, b){
     }
     case 'pago': {
       if(!p.terminado_en) throw err('Primero Beto la marca como terminada.');
+      if(p.pago_confirmado_en) throw err('Roberto ya confirmó este pago.');
       const m = NUM(b.monto);
       if(m == null || isNaN(m) || m < 0) throw err('Pon el monto que pagó.');
-      return { pagado_monto: m, pagado_en: ahora };
+      // 3-dic-2026 (Roberto: "que yo pueda confirmarte que recibí el pago ... ya sea mediante transferencia o efectivo").
+      if(!FORMAS_PAGO.includes(b.forma)) throw err('Indica si pagó en efectivo o por transferencia.');
+      // Si Roberto marcó "No cuadra", Alejandra lo vuelve a registrar corregido y le vuelve a llegar para confirmar.
+      return { pagado_monto: m, pagado_en: ahora, pago_forma: b.forma, pago_no_cuadra_nota: null, pago_no_cuadra_en: null };
+    }
+    // 3-dic-2026. Roberto: "llevar un control de que se entregó y yo debo ya tener el pago". Solo él confirma.
+    case 'confirmar_pago': {
+      if(!p.pagado_en) throw err('Todavía no se registra el pago.');
+      if(p.pago_confirmado_en) throw err('Este pago ya está confirmado.');
+      return { pago_confirmado_en: ahora, pago_confirmado_por: (usuario && usuario.nombre) || 'Roberto', pago_no_cuadra_nota: null, pago_no_cuadra_en: null };
+    }
+    case 'pago_no_cuadra': {
+      if(!p.pagado_en) throw err('Todavía no se registra el pago.');
+      if(p.pago_confirmado_en) throw err('Este pago ya está confirmado.');
+      const nota = TEXTO(b.nota);
+      if(!nota) throw err('Escribe qué no cuadra.');
+      return { pago_no_cuadra_nota: nota, pago_no_cuadra_en: ahora };
     }
     case 'entregar': {
       if(!p.pagado_en) throw err('No se puede entregar sin registrar el pago.');
@@ -196,14 +217,56 @@ const QUIEN_ACCION = {
   cita: ['atencion_cliente','beto'], recibir: ['atencion_cliente'], fecha_entrega: ['beto','atencion_cliente','operativo'],
   terminado: ['beto'], pago: ['atencion_cliente'], entregar: ['atencion_cliente'],
 };
-function puede(rol, a){ return ['admin','jefe'].includes(rol) || (QUIEN_ACCION[a] || []).includes(rol); }
+// 3-dic-2026 (Roberto: "solo yo confirmaría"): confirmar el pago es solo del admin, ni siquiera del jefe.
+const SOLO_ADMIN = ['confirmar_pago', 'pago_no_cuadra'];
+function puede(rol, a){
+  if(SOLO_ADMIN.includes(a)) return rol === 'admin';
+  return ['admin','jefe'].includes(rol) || (QUIEN_ACCION[a] || []).includes(rol);
+}
+
+// ===================== Pagos por confirmar (3-dic-2026) =====================
+// Roberto: "agreguemos donde yo pueda confirmarte que recibí el pago de algún trabajo (por lo regular sería en los
+// particulares) como para llevar un control de que se entregó y yo debo ya tener el pago ya sea mediante transferencia
+// o efectivo". Alejandra registra el cobro (monto + forma); a Roberto le queda "por confirmar" hasta que toca "Ya lo
+// recibí". "Creo que después de un día debería estar en rojo". Los deducibles no entran ("es un proceso distinto").
+const FORMAS_PAGO = ['efectivo', 'transferencia'];
+const DIAS_PAGO_ROJO = 1;
+function pagosPorConfirmar(db){
+  asegurarTabla(db);
+  return db.prepare(`SELECT * FROM particulares WHERE pagado_en IS NOT NULL AND pago_confirmado_en IS NULL ORDER BY pagado_en ASC`).all()
+    .map(p => {
+      let cobro = null;
+      try{ cobro = db.prepare(`SELECT usuario_nombre FROM auditoria WHERE entidad_tipo='particular' AND entidad_id=? AND campo='pagado_en' ORDER BY id DESC LIMIT 1`).get(p.id); }catch(e){}
+      const dias = diasDesde(p.pagado_en);
+      return { id:p.id, cliente_nombre:p.cliente_nombre, vehiculo:p.vehiculo, placas:p.placas, monto:p.monto, anticipo_monto:p.anticipo_monto,
+        pagado_monto:p.pagado_monto, pago_forma:p.pago_forma, pagado_en:p.pagado_en, entregado_en:p.entregado_en,
+        cobro: (cobro && cobro.usuario_nombre) || null, dias, rojo: dias >= DIAS_PAGO_ROJO,
+        no_cuadra: !!p.pago_no_cuadra_en, pago_no_cuadra_nota:p.pago_no_cuadra_nota };
+    });
+}
+// Avisos al celular de Roberto: al registrarse el cobro y cuando se pone en rojo.
+function pushRoberto(db){
+  return pagosPorConfirmar(db).filter(p => !p.no_cuadra).map(p => ({
+    clave:`pagoc-${p.id}-${p.pagado_en}${p.rojo ? '-rojo' : ''}`,
+    titulo: p.rojo ? '🔴 Pago sin confirmar (+1 día)' : '💵 Pago por confirmar',
+    cuerpo:`${[p.vehiculo, p.cliente_nombre].filter(Boolean).join(' · ')}: ${dinero(p.pagado_monto)} en ${p.pago_forma || 'forma sin indicar'}${p.cobro ? ', cobró ' + p.cobro : ''}.` }));
+}
 
 // Avisos al celular (push): solo lo que le toca a cada quien.
 function pendientesPush(db, quien){
   let l = [];
   try{ l = listar(db); }catch(e){ return []; }
-  return l.filter(p => p.quien === quien && (p.urgente || ['cotizar','anticipo','piezas','cobrar','entregar'].includes(p.paso)))
+  const avisos = l.filter(p => p.quien === quien && (p.urgente || ['cotizar','anticipo','piezas','cobrar','entregar'].includes(p.paso)))
     .map(p => ({ clave:`part-${p.id}-${p.paso}${p.paso === 'seguimiento' || p.paso === 'recibir' ? '-' + hoyMx() : ''}`, titulo:'🙋 Particular: ' + p.texto.split(':')[0], cuerpo:`${[p.vehiculo, p.placas, p.cliente_nombre].filter(Boolean).join(' · ')}: ${p.texto}` }));
+  // 3-dic-2026: Roberto marcó que el pago no cuadra -> le llega a Alejandra (aunque la unidad ya se haya entregado).
+  if(quien === 'alejandra'){
+    try{ pagosPorConfirmar(db).filter(p => p.no_cuadra).forEach(p => avisos.push({ clave:`pagonc-${p.id}-${p.pago_no_cuadra_en}`, titulo:'⚠️ Roberto: el pago no cuadra',
+      cuerpo:`${[p.vehiculo, p.cliente_nombre].filter(Boolean).join(' · ')}: ${p.pago_no_cuadra_nota}` })); }catch(e){}
+  }
+  return avisos;
 }
+// 3-dic-2026: lista para Alejandra en Particulares (los "no cuadra" pendientes de corregir, también ya entregados).
+function pagosNoCuadra(db){ return pagosPorConfirmar(db).filter(p => p.no_cuadra); }
 
-module.exports = { asegurarTabla, listar, obtener, crear, accion, puede, siguientePaso, saldo, pendientesPush, QUIEN_ACCION, DIAS_SEGUIMIENTO };
+module.exports = { asegurarTabla, listar, obtener, crear, accion, puede, siguientePaso, saldo, pendientesPush, QUIEN_ACCION, DIAS_SEGUIMIENTO,
+  pagosPorConfirmar, pagosNoCuadra, pushRoberto, FORMAS_PAGO, DIAS_PAGO_ROJO };

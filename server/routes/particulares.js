@@ -10,7 +10,11 @@ const ROLES = ['beto','atencion_cliente','operativo','admin','jefe'];
 const responder = (res, e) => res.status(e.status || 500).json({ error: e.message || 'Error.' });
 
 router.get('/', requireAuth, requireRole(...ROLES), (req, res) => {
-  res.json({ unidades: P.listar(db), historial: req.query.historial ? P.listar(db, { historial:true }) : undefined });
+  // 3-dic-2026: pagos que Roberto marcó "no cuadra" (para Alejandra) y, solo para él, los que faltan por confirmar.
+  const rol = req.session.user.rol;
+  res.json({ unidades: P.listar(db), historial: req.query.historial ? P.listar(db, { historial:true }) : undefined,
+    pagos_no_cuadra: ['atencion_cliente','admin'].includes(rol) ? P.pagosNoCuadra(db) : [],
+    pagos_por_confirmar: rol === 'admin' ? P.pagosPorConfirmar(db) : undefined });
 });
 
 // Beto lo da de alta con el cliente enfrente (también Alejandra y Roberto).
@@ -48,7 +52,7 @@ router.post('/:id/accion', requireAuth, requireRole(...ROLES), (req, res) => {
   const a = String((req.body || {}).accion || '');
   if(!P.puede(req.session.user.rol, a)) return res.status(403).json({ error:'Este paso no te toca.' });
   try{
-    const cambios = P.accion(db, p, a, req.body || {});
+    const cambios = P.accion(db, p, a, req.body || {}, req.session.user);
     const campos = Object.keys(cambios);
     if(campos.length){
       db.prepare(`UPDATE particulares SET ${campos.map(c => c + ' = ?').join(', ')}, actualizado_en = datetime('now') WHERE id = ?`).run(...campos.map(c => cambios[c]), p.id);

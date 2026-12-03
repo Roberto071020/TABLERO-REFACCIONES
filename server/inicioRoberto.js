@@ -122,7 +122,10 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
   const ptCe = db.prepare(`SELECT ${base}, s.pt_ce_enviado_en FROM siniestros s
     WHERE s.archivado = 0 AND COALESCE(s.pt_evidente, 0) = 1 AND COALESCE(s.pt_ce_enviado_en, '') != ''
       AND s.estatus_general NOT IN ('Cerrado', 'Pérdida total') ORDER BY s.pt_ce_enviado_en ASC`).all();
-  return { hoy, numeros, reautorizaciones, pt_ce: ptCe, por_valuar: porValuar, esperando, por_arrancar: porArrancar, complementos, alertas,
+  // 3-dic-2026: cobros de Particulares que Roberto todavía no confirma (ver server/particulares.js).
+  let pagos = [];
+  try{ pagos = require('./particulares').pagosPorConfirmar(db); }catch(e){}
+  return { hoy, numeros, pagos_por_confirmar: pagos, reautorizaciones, pt_ce: ptCe, por_valuar: porValuar, esperando, por_arrancar: porArrancar, complementos, alertas,
     limite_complemento: LIMITE_COMPLEMENTO };
 }
 

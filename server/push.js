@@ -230,8 +230,10 @@ function fuenteBeto(db, usuario){ let l = pendientesBeto(db, usuario); try{ l = 
 fuenteBeto.porUsuario = true;
 // 24-nov-2026: avisos del apartado de Particulares (ver server/particulares.js).
 const conParticulares = (fuente, quien) => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(require('./particulares').pendientesPush(db, quien)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
+// 3-dic-2026 (Roberto: "solo yo confirmaría"): los pagos por confirmar le llegan solo al admin, no al jefe.
+function fuenteAdmin(db){ let l = pendientesRoberto(db); try{ l = l.concat(require('./particulares').pushRoberto(db)); }catch(e){} return l; }
 const FUENTES = { orlando: conPatio(pendientesOrlando, P.pushOrlando), atencion_cliente: conParticulares(pendientesAlejandra, 'alejandra'), operativo: conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'),
-  beto: conParticulares(fuenteBeto, 'beto'), admin: pendientesRoberto, jefe: pendientesRoberto, tecnico: pendientesTecnico };
+  beto: conParticulares(fuenteBeto, 'beto'), admin: fuenteAdmin, jefe: pendientesRoberto, tecnico: pendientesTecnico };
 
 // ---- Horario laboral (12-nov-2026, Roberto: "nada fuera de días u horarios laborales"; eligió L-V 9-7, Sáb 9-2).
 // Fuera de horario no se manda nada; lo que surja se avisa al abrir (agrupado si son más de 3).
