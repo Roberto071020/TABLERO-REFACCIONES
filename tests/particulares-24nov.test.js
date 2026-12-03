@@ -50,7 +50,9 @@ test('flujo completo con piezas: Beto captura, Daniela cotiza, Ale cobra anticip
   assert.equal((await ale('POST', `/api/particulares/${id}/accion`, { accion:'cotizar', piezas_costo:1800, piezas_dias:3 })).status, 403, 'cotizar no le toca a Ale');
   let x = await dani('POST', `/api/particulares/${id}/accion`, { accion:'cotizar', piezas_costo:1800, piezas_dias:3 });
   assert.equal(x.data.paso, 'anticipo'); assert.equal(x.data.quien, 'alejandra');
-  x = await ale('POST', `/api/particulares/${id}/accion`, { accion:'anticipo', monto:1800 });
+  // 3-dic-2026: el anticipo también pide forma de pago (Roberto lo confirma).
+  assert.equal((await ale('POST', `/api/particulares/${id}/accion`, { accion:'anticipo', monto:1800 })).status, 400, 'sin forma de pago');
+  x = await ale('POST', `/api/particulares/${id}/accion`, { accion:'anticipo', monto:1800, forma:'transferencia' });
   assert.equal(x.data.paso, 'piezas'); assert.equal(x.data.quien, 'daniela');
   x = await dani('POST', `/api/particulares/${id}/accion`, { accion:'piezas_llegaron' });
   assert.equal(x.data.paso, 'recibir');

@@ -32,7 +32,11 @@ function cliente(){
 const PASS = 'ServicioCristian2026!';
 async function como(email){ const c = cliente(); const r = await c('POST', '/api/auth/login', { email, password: PASS }); assert.equal(r.status, 200, email); return c; }
 
-test.before(async () => { await new Promise(r => { server = app.listen(PORT, r); }); });
+test.before(async () => {
+  await new Promise(r => { server = app.listen(PORT, r); });
+  // el reset de emergencia cambia la contraseña de Daniela al arrancar: en la prueba se deja la conocida
+  db.prepare(`UPDATE usuarios SET password_hash = ? WHERE email = 'daniela@serviciocristian.mx'`).run(require('bcryptjs').hashSync(PASS, 4));
+});
 test.after(() => { server.close(); });
 
 async function terminada(beto, ale, monto = 5000){
@@ -88,4 +92,31 @@ test('no cuadra: le llega a Alejandra, lo corrige y vuelve a Roberto', async () 
   await ale('POST', `/api/particulares/${id}/accion`, { accion:'pago', monto:7000, forma:'efectivo' });
   const p = P.pagosPorConfirmar(db).find(q => q.id === id);
   assert.equal(p.no_cuadra, false); assert.equal(p.pagado_monto, 7000);
+});
+
+// 3-dic-2026. Roberto: "los anticipos en caso de que existan sí debo confirmarlo".
+test('anticipo: también queda por confirmar, aparte del saldo', async () => {
+  const beto = await como('beto@serviciocristian.mx'), ale = await como('alejandra@serviciocristian.mx'), rob = await como('admin@serviciocristian.mx');
+  const r = await beto('POST', '/api/particulares', { cliente_nombre:'Con piezas', vehiculo:'Sonic', trabajo:'Faro', monto:6000, lleva_piezas:1, piezas:'Faro', piezas_costo:2000, piezas_dias:2, decision:'acepta', en_taller:1 });
+  const id = r.data.id;
+  await ale('POST', `/api/particulares/${id}/accion`, { accion:'recibir' });
+  assert.equal((await ale('POST', `/api/particulares/${id}/accion`, { accion:'anticipo', monto:2000, forma:'efectivo' })).status, 200);
+  let l = P.pagosPorConfirmar(db).filter(q => q.id === id);
+  assert.equal(l.length, 1); assert.equal(l[0].concepto, 'anticipo'); assert.equal(l[0].pagado_monto, 2000); assert.equal(l[0].pago_forma, 'efectivo');
+  assert.ok(P.pushRoberto(db).some(a => a.clave.startsWith(`pagoc-${id}-anticipo-`)));
+
+  await rob('POST', `/api/particulares/${id}/accion`, { accion:'pago_no_cuadra', concepto:'anticipo', nota:'Me dieron 1,500' });
+  assert.ok(P.pendientesPush(db, 'alejandra').some(a => a.clave.startsWith(`pagonc-${id}-anticipo-`)));
+  await ale('POST', `/api/particulares/${id}/accion`, { accion:'anticipo', monto:1500, forma:'efectivo' });
+  let x = await rob('POST', `/api/particulares/${id}/accion`, { accion:'confirmar_pago', concepto:'anticipo' });
+  assert.equal(x.status, 200); assert.ok(x.data.anticipo_confirmado_en);
+  assert.equal((await ale('POST', `/api/particulares/${id}/accion`, { accion:'anticipo', monto:9, forma:'efectivo' })).status, 400, 'confirmado ya no se cambia');
+
+  // Después el saldo se confirma por separado.
+  const dani = await como('daniela@serviciocristian.mx');
+  await dani('POST', `/api/particulares/${id}/accion`, { accion:'piezas_llegaron' });
+  await beto('POST', `/api/particulares/${id}/accion`, { accion:'terminado' });
+  await ale('POST', `/api/particulares/${id}/accion`, { accion:'pago', monto:4500, forma:'transferencia' });
+  l = P.pagosPorConfirmar(db).filter(q => q.id === id);
+  assert.deepEqual(l.map(q => q.concepto), ['pago']);
 });

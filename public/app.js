@@ -5212,7 +5212,7 @@ async function viewParticulares(){
   const noCuadra = (r.pagos_no_cuadra || []).length && !PART_HIST ? `<h3 style="margin:18px 0 2px;">⚠️ Pagos que no cuadran <span class="badge rojo">${r.pagos_no_cuadra.length}</span></h3>
     <p class="subtle" style="margin:0 0 6px;">Roberto revisó el cobro y no le cuadra. Aclara y vuelve a registrar el pago correcto.</p>
     ${r.pagos_no_cuadra.map(x => cajaInicio(`${partLineaPago(x)}<div style="margin:6px 0 10px;"><span class="badge rojo" style="white-space:normal;">Roberto: ${esc(x.pago_no_cuadra_nota || '')}</span></div>
-      ${currentUser && ['atencion_cliente','admin'].includes(currentUser.rol) ? `<button class="btn" onclick="partPago(${x.id}, ${Number(x.pagado_monto) || 0}, '${esc(x.pago_forma || '')}')">💵 Corregir pago</button>` : ''}`)).join('')}` : '';
+      ${currentUser && ['atencion_cliente','admin'].includes(currentUser.rol) ? `<button class="btn" onclick="partPago(${x.id}, ${Number(x.pagado_monto) || 0}, '${esc(x.pago_forma || '')}', '${x.concepto === 'anticipo' ? 'anticipo' : 'pago'}')">💵 Corregir ${x.concepto === 'anticipo' ? 'anticipo' : 'pago'}</button>` : ''}`)).join('')}` : '';
   const porConfirmar = !PART_HIST ? seccionPagosPorConfirmar((r.pagos_por_confirmar || []).filter(x => !x.no_cuadra)) : '';
   const cuerpo = PART_HIST ? (l.length ? l.map(p => cajaInicio(`<b>${esc(p.vehiculo)}</b> · ${esc(p.cliente_nombre)} · ${partDinero(p.monto)}<div class="subtle">${p.decision === 'rechaza' ? 'No aceptó' + (p.motivo_rechazo ? ': ' + esc(p.motivo_rechazo) : '') : 'Entregada ' + partFecha(p.entregado_en)}</div>`)).join('') : '<div class="empty">Sin historial.</div>')
     : grupos.filter(g => g.items.length).map(g => `<h3 style="margin:18px 0 2px;">${esc(PART_QUIEN[g.q])} <span class="badge gris">${g.items.length}</span></h3>${g.items.map(tarjeta).join('')}`).join('')
@@ -5233,28 +5233,28 @@ function partLineaPago(x){
     <div><div style="font-weight:700;font-size:16px;">🚗 ${esc(x.vehiculo)}${x.placas ? ` <span class="subtle" style="font-weight:400;">${esc(x.placas)}</span>` : ''}</div>
     <div class="subtle">${esc(x.cliente_nombre)}${x.cobro ? ' · cobró ' + esc(x.cobro) : ''} · ${esc(partFecha(x.pagado_en))}${x.entregado_en ? ' · ya entregada' : ''}</div></div>
     <div style="text-align:right;"><b style="font-size:17px;">${partDinero(x.pagado_monto)}</b><div class="subtle" style="font-size:13px;">${esc(PART_FORMA[x.pago_forma] || 'Forma sin indicar')}</div>
-    ${x.anticipo_monto ? `<div class="subtle" style="font-size:12px;">+ anticipo ${partDinero(x.anticipo_monto)}</div>` : ''}</div></div>`;
+    <div class="subtle" style="font-size:12px;">${esc(x.etiqueta || 'Pago del saldo')}</div></div></div>`;
 }
 function seccionPagosPorConfirmar(items){
   if(!currentUser || currentUser.rol !== 'admin' || !items || !items.length) return '';
   return seccionInicio('pagos', '💵 Pagos por confirmar', 'Particulares que ya se cobraron. Confírmalo cuando tengas el dinero (efectivo en tu mano o la transferencia en tu cuenta). En rojo, los de más de un día.', items,
     x => cajaInicio(`${partLineaPago(x)}
       <div style="margin:8px 0 10px;"><span class="badge ${x.rojo ? 'rojo' : 'ambar'}">${x.rojo ? `Sin confirmar hace ${x.dias} día(s)` : 'Cobrado hoy'}</span></div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn" onclick="partAccion(${x.id}, 'confirmar_pago', {}, '¿Ya tienes los ${esc(partDinero(x.pagado_monto))}?')">✅ Ya lo recibí</button>
-      <button class="btn secondary" onclick="partNoCuadra(${x.id})">⚠️ No cuadra</button></div>`));
+      <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn" onclick="partAccion(${x.id}, 'confirmar_pago', { concepto:'${x.concepto === 'anticipo' ? 'anticipo' : 'pago'}' }, '¿Ya tienes los ${esc(partDinero(x.pagado_monto))}?')">✅ Ya lo recibí</button>
+      <button class="btn secondary" onclick="partNoCuadra(${x.id}, '${x.concepto === 'anticipo' ? 'anticipo' : 'pago'}')">⚠️ No cuadra</button></div>`));
 }
-function partPago(id, sugerido, forma = ''){
-  showModal(`<h3 style="margin-top:0;">💵 Pago del saldo</h3>
+function partPago(id, sugerido, forma = '', concepto = 'pago'){
+  showModal(`<h3 style="margin-top:0;">💵 ${concepto === 'anticipo' ? 'Anticipo de piezas' : 'Pago del saldo'}</h3>
     <div class="field"><label>Monto</label><input id="pg_monto" type="number" inputmode="decimal" value="${sugerido || ''}"></div>
     <div class="field"><label>¿Cómo pagó?</label><select id="pg_forma" style="font-size:16px;"><option value="">Elige…</option>
       <option value="efectivo" ${forma === 'efectivo' ? 'selected' : ''}>Efectivo</option><option value="transferencia" ${forma === 'transferencia' ? 'selected' : ''}>Transferencia</option></select></div>
     <p class="subtle" style="margin:0 0 6px;">A Roberto le llega para que confirme que ya tiene el dinero.</p>
-    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="partAccion(${id}, 'pago', { monto: partVal('pg_monto'), forma: partVal('pg_forma') })">Guardar</button></div>`);
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="partAccion(${id}, '${concepto === 'anticipo' ? 'anticipo' : 'pago'}', { monto: partVal('pg_monto'), forma: partVal('pg_forma') })">Guardar</button></div>`);
 }
-function partNoCuadra(id){
-  showModal(`<h3 style="margin-top:0;">⚠️ El pago no cuadra</h3>
+function partNoCuadra(id, concepto = 'pago'){
+  showModal(`<h3 style="margin-top:0;">⚠️ ${concepto === 'anticipo' ? 'El anticipo' : 'El pago'} no cuadra</h3>
     <div class="field"><label>¿Qué no cuadra? (le llega a Alejandra)</label><input id="pnc_nota" placeholder="Me entregaron $500 menos"></div>
-    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="partAccion(${id}, 'pago_no_cuadra', { nota: partVal('pnc_nota') })">Guardar</button></div>`);
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="partAccion(${id}, 'pago_no_cuadra', { concepto:'${concepto === 'anticipo' ? 'anticipo' : 'pago'}', nota: partVal('pnc_nota') })">Guardar</button></div>`);
 }
 // 24-nov-2026. Roberto: "sería bueno que se tomaran las fotos de los daños ya que algunas veces cuando regresa tiene
 // un daño adicional en la misma pieza" -> Beto las toma al presupuestar y Ale las ve al recibir la unidad.
@@ -5274,7 +5274,7 @@ function partBotones(p){
   if(mio){
     if(p.paso === 'seguimiento') b.push(btn('✅ Ya aceptó', `partDecidir(${p.id})`), btn('❌ No aceptó', `partRechazar(${p.id})`, 'btn secondary'));
     if(p.paso === 'cotizar') b.push(btn('💲 Poner cotización', `partCotizar(${p.id})`));
-    if(p.paso === 'anticipo') b.push(btn('💵 Registrar anticipo', `partMonto(${p.id}, 'anticipo', 'Anticipo de piezas', ${Number(p.piezas_costo) || 0})`), btn('❌ No aceptó', `partRechazar(${p.id})`, 'btn secondary'));
+    if(p.paso === 'anticipo') b.push(btn('💵 Registrar anticipo', `partPago(${p.id}, ${Number(p.piezas_costo) || 0}, '', 'anticipo')`), btn('❌ No aceptó', `partRechazar(${p.id})`, 'btn secondary'));
     if(p.paso === 'piezas') b.push(btn('📦 Ya llegaron las piezas', `partPiezasLlegaron(${p.id}, ${p.en_taller ? 1 : 0})`));
     if(p.paso === 'recibir') b.push(btn(p.en_taller ? '📝 Inventario hecho' : '🚗 Ya llegó', `partRecibir(${p.id}, '${esc(String(p.fecha_entrega || '').slice(0, 10))}')`), ...(!p.en_taller ? [btn('📅 Cita', `partCita(${p.id})`, 'btn secondary')] : []));
     if(p.paso === 'reparar') b.push(btn('✅ Terminada', `partAccion(${p.id}, 'terminado', {}, '¿Ya está terminada y revisada?')`));
