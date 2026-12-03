@@ -21,9 +21,11 @@ test('PB-1: solo se crea el equipo de Pits Boca (nada de Servicio Cristian)', ()
   const emails = u.map(x => x.email);
   assert.ok(!emails.some(e => /serviciocristian/.test(e)), 'sin cuentas de Servicio Cristian');
   assert.ok(!emails.includes('jose.lopez'), 'sin personal de patio de Servicio Cristian');
-  assert.deepEqual(emails, ['carolina.sanchez','cesar.caballero','juanjose.regueiro','melany.silva','roberto','tomas.ramirez']);
+  assert.deepEqual(emails, ['carolina.sanchez','cesar.caballero','juanjose.regueiro','melany.silva','noe.artiachi','roberto','tomas.ramirez']);
   assert.equal(u.find(x => x.email === 'carolina.sanchez').rol, 'jefe');
   assert.equal(u.find(x => x.email === 'roberto').rol, 'admin');
+  // 3-dic-2026: Noé revisa piezas como auxiliar de refacciones.
+  assert.ok(require('../server/revisionPiezas').esAuxiliar(db, { id: db.prepare("SELECT id FROM usuarios WHERE email='noe.artiachi'").get().id, rol:'tecnico' }));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM proveedores').get().n, 0, 'sin proveedores de ejemplo');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM siniestros').get().n, 0, 'sin caso de prueba');
 });

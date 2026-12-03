@@ -15,7 +15,10 @@ const USUARIOS_PITS_BOCA = [
     ["Melany Silva Rueda", "melany.silva", "atencion_cliente", "Asesor de servicio", "$2b$10$rx.oRSIDa0kVuGkadRpMXeNBTxRxqNY0HkzCUuHNvZAvKNsbT7Esi"],
     ["Juan José Regueiro Testas", "juanjose.regueiro", "consulta", "Gerente general", "$2b$10$pD1XB/gsjpFhih1GZXK6bOOCbpRehuMK7rfI3ESEJgVXUmrENua6W"],
     ["César Luis Caballero Romero", "cesar.caballero", "tecnico", "Pintor", "$2b$10$eRoOZPdALkg6AA4qxN.BFejraHtcouKBa3ARhghI6QVxa6znWZIw2"],
-    ["Tomás Ramírez Tlazalo", "tomas.ramirez", "tecnico", "Hojalatero", "$2b$10$qw5hicfK7Hn.Od6azeBGYuZt8ErObk5ikMv6BvHFlCvL2efA3qaTu"]
+    ["Tomás Ramírez Tlazalo", "tomas.ramirez", "tecnico", "Hojalatero", "$2b$10$qw5hicfK7Hn.Od6azeBGYuZt8ErObk5ikMv6BvHFlCvL2efA3qaTu"],
+    // 3-dic-2026. Roberto: "Podríamos hacerlo desde el usuario de Noé ya ahí de momento le tendrían que prestar un teléfono".
+    // Revisa físicamente las piezas que llegan (pantalla de Revisión de piezas, como Adrián en Servicio Cristian).
+    ["Noé Alfonso Artiachi Moreno", "noe.artiachi", "tecnico", "Auxiliar de refacciones", "$2b$10$VGAko5dQUTlwEwjIUHnbIOyrcMNUsXHYWu9cI4qQ3OeRaLuFy78BK"]
 ];
 function seedTallerNuevo(){
   if(taller.clave !== 'pits-boca') return;
