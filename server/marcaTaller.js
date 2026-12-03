@@ -34,6 +34,11 @@ function cambiarPersonas(texto){
 function transformar(ruta, texto){
   texto = texto.split('Servicio Cristian').join(taller.nombre).split('SC Control').join(taller.app);
   if(ruta === '/app.js' && taller.usuarioEjemplo) texto = texto.split('ej. marco.cobos').join('ej. ' + taller.usuarioEjemplo);
+  if(ruta === '/app.js'){
+    // 3-dic-2026: copia de seguimientos GNP con el correo de Roberto de este taller, y quién ve "Carga masiva".
+    texto = texto.split('roveytia@hotmail.com').join((/[^,\s]+@hotmail\.com/.exec(taller.ccGnp) || ['roveytia@hotmail.com'])[0]);
+    texto = texto.replace("{k:'carga', label:'Carga masiva', roles:['operativo','admin']}", "{k:'carga', label:'Carga masiva', roles:" + JSON.stringify(taller.rolesCargaMasiva).replace(/"/g, "'") + "}");
+  }
   if(ruta === '/app.js' && taller.aseguradoras){
     texto = texto.replace(/^const ASEGURADORAS = \[[^\]]*\];/m, 'const ASEGURADORAS = ' + JSON.stringify(taller.aseguradoras) + ';');
   }

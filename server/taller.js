@@ -15,6 +15,8 @@ const TALLERES = {
     colorTema: '#c8102e',
     aseguradoras: null,      // null = la lista de siempre (ASEGURADORAS en public/app.js)
     personas: null,          // nombres tal cual
+    ccGnp: 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, roveytia@hotmail.com',
+    rolesCargaMasiva: ['operativo','admin'],
     esSC: true
   },
   // 2-dic-2026. Roberto: "De GNP solo reciben los terceros" (en el sistema se registran como GNP).
@@ -32,6 +34,12 @@ const TALLERES = {
     // toma fotos, da seguimiento a refacciones, reparte trabajos y revisa calidad; Melany atiende al cliente.
     usuarioEjemplo: 'cesar.caballero', // en la pantalla de entrada
     personas: { Beto:'Carolina', Daniela:'Carolina', Orlando:'Carolina', Vanessa:'Carolina', Alejandra:'Melany', Ale:'Melany' },
+    // 3-dic-2026. Roberto: "El que cambiaría sería el mío ya que para Pits utilizo pitsboca@hotmail.com" (copias de
+    // los seguimientos a GNP; los dos contactos de GNP se quedan igual).
+    ccGnp: 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, pitsboca@hotmail.com',
+    // 3-dic-2026: Carolina sube el reporte de Inpart de Pits Boca ("Pits Boca tiene de momento su propio acceso a
+    // Inpart de GNP"), como Daniela en Servicio Cristian. La recepción de piezas ya la puede hacer con su rol.
+    rolesCargaMasiva: ['operativo','admin','jefe'],
     esSC: false
   }
 };

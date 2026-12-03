@@ -186,7 +186,7 @@ function limiteRevisionGrua(fechaHoraDisponible){
 // Ahora solo se usan direcciones reales confirmadas (por ahora, unicamente GNP); donde no hay una
 // direccion real configurada, el campo de copia queda vacio -- nunca texto de instruccion ni
 // direcciones inventadas.
-const CC_GNP = 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, roveytia@hotmail.com';
+const CC_GNP = require('./taller').ccGnp; // 3-dic-2026: cada taller con su correo de Roberto (ver server/taller.js)
 const REGLAS_ASEGURADORA = {
   'GNP': CC_GNP,
 };

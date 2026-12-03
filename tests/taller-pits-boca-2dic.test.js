@@ -44,6 +44,14 @@ test('PB-2: pantallas con nombre, ícono y aseguradoras de Pits Boca', async () 
   assert.ok(logo.equals(fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'pitsboca', 'logo.png'))), 'logo del faro');
 });
 
+test('PB-4 (3-dic): copia GNP con pitsboca@hotmail.com y Carolina ve Carga masiva', async () => {
+  assert.equal(require('../server/utils').CC_GNP || require('../server/taller').ccGnp, 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, pitsboca@hotmail.com');
+  const js = await (await fetch(URL + '/app.js')).text();
+  assert.match(js, /\{k:'carga', label:'Carga masiva', roles:\['operativo','admin','jefe'\]\}/);
+  assert.doesNotMatch(js, /roveytia/);
+  assert.match(js, /pitsboca@hotmail\.com/);
+});
+
 test('PB-3: el corte de las 3 junta en Carolina lo de Beto, Daniela y Orlando', () => {
   const { calcularCorteTarde } = require('../server/corteTarde');
   const d = calcularCorteTarde(db);

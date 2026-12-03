@@ -3,6 +3,8 @@ const db = require('../db');
 const { requireAuth, requireRole } = require('../auth');
 const { registrarAuditoria, corregirBorradoresAutomaticosExistentes, normalizarFechaISO, normalizarFechasCreacionPedidosExistentes, normalizarAseguradora, sincronizarPiezasConEstatusPedido } = require('../utils');
 const router = express.Router();
+// 3-dic-2026: en Pits Boca también Carolina (rol jefe) sube el reporte de Inpart (ver server/taller.js).
+const ROLES_CARGA = require('../taller').rolesCargaMasiva;
 
 /* ===================== Documento de Daniela (25-ago-2026), items 3/4/6 =====================
    Rediseño completo de la carga masiva. Antes: solo pedidos, sin piezas/precio/proveedor real,
@@ -158,7 +160,7 @@ function agruparFilas(csvTexto){
   return { total: pedidos.length, pedidos, erroresGenerales };
 }
 
-router.post('/validar', requireAuth, requireRole('operativo','admin'), (req, res)=>{
+router.post('/validar', requireAuth, requireRole(...ROLES_CARGA), (req, res)=>{
   const { csv } = req.body;
   if(!csv || !String(csv).trim()) return res.status(400).json({ error:'No se recibió contenido CSV.' });
   const resultado = agruparFilas(csv);
@@ -173,7 +175,7 @@ router.post('/validar', requireAuth, requireRole('operativo','admin'), (req, res
   res.json({ ...resultado, resumen });
 });
 
-router.post('/confirmar', requireAuth, requireRole('operativo','admin'), (req, res)=>{
+router.post('/confirmar', requireAuth, requireRole(...ROLES_CARGA), (req, res)=>{
   const { pedidos } = req.body;
   if(!Array.isArray(pedidos) || pedidos.length === 0) return res.status(400).json({ error:'No se recibieron pedidos para registrar.' });
   const mapeo = mapaMapeoInpart();
@@ -351,7 +353,7 @@ router.post('/confirmar', requireAuth, requireRole('operativo','admin'), (req, r
 
 // Item 6: revertir un lote — SOLO deshace lo que ese lote CREÓ (nunca actualizaciones, nunca borra
 // nada). Igual que el resto del sistema: se marca como cancelado/archivado, no se elimina.
-router.post('/:loteId/revertir', requireAuth, requireRole('operativo','admin'), (req, res)=>{
+router.post('/:loteId/revertir', requireAuth, requireRole(...ROLES_CARGA), (req, res)=>{
   const lote = db.prepare('SELECT * FROM cargas_masivas WHERE id = ?').get(req.params.loteId);
   if(!lote) return res.status(404).json({ error:'Lote no encontrado.' });
   if(lote.estado === 'revertida') return res.status(400).json({ error:'Este lote ya fue revertido.' });
@@ -385,7 +387,7 @@ router.post('/:loteId/revertir', requireAuth, requireRole('operativo','admin'), 
   }).length });
 });
 
-router.get('/lotes', requireAuth, requireRole('operativo','admin'), (req, res)=>{
+router.get('/lotes', requireAuth, requireRole(...ROLES_CARGA), (req, res)=>{
   res.json(db.prepare(`SELECT cm.*, u.nombre as usuario_nombre FROM cargas_masivas cm LEFT JOIN usuarios u ON u.id = cm.usuario_id ORDER BY cm.creado_en DESC LIMIT 50`).all());
 });
 

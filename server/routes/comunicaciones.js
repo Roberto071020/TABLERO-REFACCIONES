@@ -4,7 +4,7 @@ const { requireAuth, requireRole } = require('../auth');
 const { registrarAuditoria, verificarCorreosPendientes, VENTANA_OPERATIVA_DESDE, aplicaVentanaOperativa } = require('../utils');
 const router = express.Router();
 
-const CC_GNP = 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, roveytia@hotmail.com';
+const CC_GNP = require('../taller').ccGnp; // 3-dic-2026: cada taller con su correo de Roberto (ver server/taller.js)
 const CERRADAS = ['Recibida físicamente','Cancelada'];
 const EMAIL_VALIDO = /^[^\s@,;]+@[^\s@]+\.[^\s@]+$/;
 // Triage documento de Daniela (REQ-012): valida que cada destinatario tenga formato de correo real
