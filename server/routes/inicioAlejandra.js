@@ -1,7 +1,7 @@
 // Inicio de Alejandra (5-nov-2026) -- ver server/inicioAlejandra.js para el proceso y las reglas.
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../auth');
+const { requireAuth, requireRole, requireRoleDueno } = require('../auth');
 const { verificarReingreso90Porciento } = require('../utils');
 const inicio = require('../inicioAlejandra');
 const router = express.Router();
@@ -27,7 +27,7 @@ router.post('/:id/aviso', requireAuth, requireRole(...ROLES), (req, res)=>{
 });
 
 // Solo Roberto: adelantar o repetir la "línea base" (todo lo pendiente de avisar se da por avisado).
-router.post('/linea-base', requireAuth, requireRole('admin','jefe'), (req, res)=>{
+router.post('/linea-base', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
   try{ res.json(inicio.aplicarLineaBase(db, { usuario: req.session.user })); }
   catch(e){ responderError(res, e); }
 });

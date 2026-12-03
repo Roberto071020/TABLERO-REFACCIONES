@@ -327,7 +327,7 @@ const TABS = [
   {k:'carga', label:'Carga masiva', roles:['operativo','admin']},
   {k:'tecnica', label:'Revisión técnica', roles:['orlando','admin','jefe']},
   {k:'expediente', label:'Armado de expediente', roles:['vanessa','orlando','admin','jefe']},
-  {k:'valuacion', label:'Valuación / autorización', roles:['orlando','admin','jefe']},
+  {k:'valuacion', label:'Valuación / autorización', roles:['orlando','admin','jefe'], sinSupervisa:true}, // 3-dic-2026: valuar es de Roberto
   {k:'produccion', label:'Producción', roles:['beto','admin','jefe']},
   {k:'calidad', label:'Calidad / entrega', roles:['beto','orlando','atencion_cliente','admin','jefe']},
   {k:'reglas', label:'Reglas', roles:['admin','jefe']},
@@ -356,7 +356,8 @@ function renderTabs(){
   // Personal de patio (rol 'tecnico', 9-nov-2026): por ahora solo registra su entrada -- sin menú, búsqueda ni "+ Nuevo".
   const esTecnico = !!(currentUser && currentUser.rol === 'tecnico');
   document.querySelectorAll('.search-box, button[onclick="openNuevoMenu()"]').forEach(el => { el.style.display = esTecnico ? 'none' : ''; });
-  const visibles = esTecnico ? [] : TABS.filter(t=> !t.roles || (currentUser && t.roles.includes(currentUser.rol)));
+  // 3-dic-2026: la supervisora (Daniela) ve lo de 'jefe' y también lo de su rol de base ('operativo').
+  const visibles = esTecnico ? [] : TABS.filter(t=> !(t.sinSupervisa && currentUser && currentUser.supervisa) && (!t.roles || (currentUser && (t.roles.includes(currentUser.rol) || (currentUser.rol_base && t.roles.includes(currentUser.rol_base))))));
   document.getElementById('mainTabs').innerHTML = visibles.map(t=>
     `<button class="${state.view===t.k?'active':''}" onclick="goTo('${t.k}')">${t.label}${t.k==='whatsapp' && whatsappPendientesBadge?` <span class="badge-count">${whatsappPendientesBadge}</span>`:''}</button>`).join('') +
     `<button onclick="abrirCambiarPassword()" title="Cambiar contraseña">🔒</button>`;
@@ -469,7 +470,8 @@ async function render(){
    en computadora). Se registra desde el celular: foto en ese momento + ubicación dentro del taller. */
 let ENTRADA = { fecha: null, ok: false, info: null };
 async function bloqueoEntrada(app){
-  if(!currentUser || ['admin', 'jefe'].includes(currentUser.rol)) return false;
+  // 3-dic-2026: la supervisora (Daniela) cuenta como 'jefe' para permisos pero sí registra su entrada.
+  if(!currentUser || (['admin', 'jefe'].includes(currentUser.rol) && !currentUser.supervisa)) return false;
   const hoy = hoyLocalISO();
   if(ENTRADA.fecha === hoy && ENTRADA.ok) return false;
   let e;
@@ -1911,6 +1913,7 @@ async function viewInicioDaniela(){
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre || 'Daniela').split(' ')[0])} 👋</h2>
   <p class="subtle" style="margin-top:0;">Aquí solo está lo que sigue pendiente de refacciones, en el orden en que conviene hacerlo. Si una unidad no aparece, sus refacciones están completas.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
+  ${/* 3-dic-2026 (Roberto: "que Dani tenga acceso al panorama general del CDR igual que yo") */ currentUser && currentUser.supervisa ? `<button class="btn secondary" style="width:100%;margin-bottom:8px;" onclick="state.resumenCompleto=true;render();">📊 Panorama general del CDR</button>` : ''}
   ${seccionPorRetirar()}
   <button class="btn" style="width:100%;margin-bottom:12px;" onclick="danLlegoPieza()">📦 Llegó una pieza</button>
   <div class="grid-cards">
@@ -2478,6 +2481,8 @@ async function viewInicio(){
   if(currentUser && currentUser.rol === 'beto') return viewInicioBeto();
   if(currentUser && currentUser.rol === 'atencion_cliente') return viewInicioAlejandra();
   if(currentUser && currentUser.rol === 'operativo') return viewInicioDaniela();
+  // 3-dic-2026: la supervisora del CDR (Daniela) conserva su inicio; el resumen completo lo abre con su botón.
+  if(currentUser && currentUser.supervisa && !state.resumenCompleto) return viewInicioDaniela();
   if(currentUser && (currentUser.rol === 'orlando' || currentUser.rol === 'vanessa')) return viewInicioOrlando();
   if(currentUser && ['admin','jefe'].includes(currentUser.rol) && !state.resumenCompleto) return viewInicioRoberto();
   const r = await api('GET','/api/reportes/resumen');
@@ -2489,6 +2494,8 @@ async function viewInicio(){
   // mostrarse en la pantalla principal de quien no la opera -- se acota a quien sí la usa (Daniela/refacciones).
   const verRefacciones = currentUser && ['operativo','admin','jefe'].includes(currentUser.rol);
   const colaBeto = verBeto ? await api('GET','/api/reportes/panorama-beto') : [];
+  // 3-dic-2026: unidades detenidas con su motivo (lo único de las alertas de Roberto que no estaba en este resumen).
+  const detenidasPan = verRoberto ? await api('GET','/api/detenidas', null, { silent:true }).then(x => (x && x.detenidas) || []).catch(() => []) : [];
   const LABEL_PROD = { programado:'Programado', mecanica:'Mecánica', en_laminado:'Hojalatería', preparacion:'Preparación', pintura:'Pintura', armado:'Armado', pulido:'Pulido', lavado:'Lavado', detenido:'Detenido', sin_iniciar:'Sin iniciar' };
   return `
   ${verRoberto ? `<button class="btn ghost small" onclick="state.resumenCompleto=false;render();">← Volver a mi inicio</button>` : ''}
@@ -2507,6 +2514,7 @@ async function viewInicio(){
       <div class="card ${r.incidenciasAbiertas>0?'morado':'verde'}" style="${r.incidenciasAbiertas>0?'border-left:4px solid #7c3aed':''}" onclick="abrirDetalleTarjeta('incidenciasAbiertas','Incidencias abiertas')"><div class="num">${r.incidenciasAbiertas}</div><div class="label">Incidencias abiertas</div></div>
     </div>
     ${r.betoEnProcesoDesglose.length?`<p class="subtle" style="margin-top:8px;">Por etapa: ${r.betoEnProcesoDesglose.map(x=>`${LABEL_PROD[x.estado]||x.estado} (${x.n})`).join(' · ')}</p>`:''}
+    ${(detenidasPan || []).length ? `<h4 style="margin:14px 0 4px;">⛔ Unidades detenidas (${detenidasPan.length})</h4>${detenidasPan.map(d => `<div style="padding:6px 0;border-top:1px solid var(--border);"><span class="link" onclick="goSiniestro(${d.id})"><b>${esc(d.vehiculo || d.numero)}</b></span> · ${esc(d.numero || '')}<div class="subtle">${esc(d.motivo_etiqueta || 'Sin motivo')}${d.nota ? ' — ' + esc(d.nota) : ''} · ${d.dias} día(s) · le toca a ${esc(d.quien || 'Beto')}</div></div>`).join('')}` : ''}
   </div>` : ''}
   ${verRefacciones && r.pendientesCompletar>0?`<div class="banner ambar">${r.pendientesCompletar} siniestro(s) están "Pendiente de completar" — les falta vehículo o placas. Complétalos desde su ficha.</div>`:''}
   ${verRefacciones?`<div class="grid-cards">
@@ -3472,8 +3480,8 @@ async function viewSiniestro(id){
       ${puedeExpediente?`<div style="margin-top:8px;"><button class="btn small" onclick="abrirFormNuevoDocumento(${id})">+ Agregar documento</button></div>`:''}
     </details>`;
   } else if(state.subtabSiniestro==='valuacion'){
-    const puedeValuacion = currentUser && ['orlando','admin','jefe'].includes(currentUser.rol);
-    const puedeSolicitarReautorizacion = currentUser && ['admin','jefe'].includes(currentUser.rol);
+    const puedeValuacion = currentUser && ['orlando','admin','jefe'].includes(currentUser.rol) && !currentUser.supervisa; // 3-dic-2026: valuar es de Roberto
+    const puedeSolicitarReautorizacion = currentUser && ['admin','jefe'].includes(currentUser.rol) && !currentUser.supervisa; // 3-dic-2026
     const LABEL_VAL = { borrador:'Borrador', enviada:'Enviada', observada:'Observada', ajustada:'Ajustada', autorizada_parcial:'Autorizada parcial', autorizada_total:'Autorizada total', rechazada:'Rechazada' };
     const LABEL_AUT = { en_autorizacion:'En autorización', autorizada:'Autorizada', parcial:'Parcial', rechazada:'Rechazada', por_aclarar:'Por aclarar' };
     const reautorizaciones = await api('GET','/api/complementos?siniestro_id='+id+'&tipo=no_autorizado_inicial');
@@ -3818,7 +3826,7 @@ async function viewSiniestro(id){
   }
 
   const puedeCerrar = currentUser && ['operativo','jefe','admin'].includes(currentUser.rol);
-  const puedeEntregar = currentUser && ['operativo','atencion_cliente','admin'].includes(currentUser.rol);
+  const puedeEntregar = currentUser && (['operativo','atencion_cliente','admin'].includes(currentUser.rol) || currentUser.rol_base === 'operativo');
   const puedeNoReparar = currentUser && ROLES_NO_REPARAR.includes(currentUser.rol); // 27-nov-2026
   return `
   <button class="btn ghost small no-print" onclick="goTo(state.origenSiniestro||'inicio')">← Volver</button>
@@ -4516,7 +4524,7 @@ function abrirFormEtapaProduccion(siniestroId){
     // marcado por default en ese caso (editable), pero una vez guardado el candado lo aplica el backend.
     const yaComprometida = s.entrega_compromiso_gnp === 1;
     const sugerirGnpPiso = s.aseguradora === 'GNP' && !!s.fecha_admision;
-    const esRoberto = currentUser && ['admin','jefe'].includes(currentUser.rol);
+    const esRoberto = currentUser && ['admin','jefe'].includes(currentUser.rol) && !currentUser.supervisa; // 3-dic-2026
     // 5-nov-2026 (Roberto): la fecha la captura Beto (o Alejandra/Daniela); ya capturada, solo Daniela o Roberto la cambian.
     const tieneFecha = !!s.fecha_entrega_prevista;
     const puedeCambiarFecha = currentUser && ['operativo','admin','jefe'].includes(currentUser.rol);
@@ -6386,7 +6394,7 @@ async function viewValuacion(){
   const BADGE_AUT = { autorizada:'verde', parcial:'ambar', rechazada:'rojo', por_aclarar:'ambar', en_autorizacion:'gris' };
   // 6-nov-2026 (Roberto: "más fácil"): solicitar la reautorización desde aquí, sin abrir el expediente, y
   // ver de un vistazo las que siguen esperando fotos editadas de Orlando (plazo de 24h).
-  const puedeReaut = currentUser && ['admin','jefe'].includes(currentUser.rol);
+  const puedeReaut = currentUser && ['admin','jefe'].includes(currentUser.rol) && !currentUser.supervisa; // 3-dic-2026
   const reauts = puedeReaut ? await api('GET','/api/complementos?tipo=no_autorizado_inicial&pendientes=1').catch(()=>[]) : [];
   const horasRestantes = c => c.fecha_limite ? Math.round((Date.parse(c.fecha_limite) - Date.now()) / 3600000) : null;
   return `

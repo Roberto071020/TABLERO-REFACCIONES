@@ -20,7 +20,7 @@ if(!fs.existsSync(F.UPLOAD_DIR)) fs.mkdirSync(F.UPLOAD_DIR, { recursive:true });
 const A = require('../asistencia');
 function conEntrada(req, res, next){
   const u = req.session.user;
-  if(!A.requiereRegistro(u.rol) || !A.leerTaller(db)) return next();
+  if(!A.requiereRegistro(u) || !A.leerTaller(db)) return next();
   const r = db.prepare(`SELECT 1 FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, A.ahoraMX().fecha);
   if(!r) return res.status(403).json({ error:'Primero registra tu entrada.', codigo:'SIN_ENTRADA' });
   next();

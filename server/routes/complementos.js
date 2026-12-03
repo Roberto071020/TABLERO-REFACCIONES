@@ -6,7 +6,7 @@
 // con fotos editadas antes de soltar el expediente al equipo.
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../auth');
+const { requireAuth, requireRole, requireRoleDueno } = require('../auth');
 const { registrarAuditoria, auditarCambios } = require('../utils');
 const router = express.Router();
 
@@ -55,7 +55,7 @@ router.post('/', requireAuth, requireRole(...ROLES_EDICION), (req, res)=>{
   const tipo = TIPOS.includes(b.tipo) ? b.tipo : 'dano_oculto';
   // Solo Roberto (admin/jefe) detecta piezas no autorizadas al revisar la evaluación -- Orlando/Beto
   // siguen pudiendo registrar complementos por daño oculto como siempre.
-  if(tipo === 'no_autorizado_inicial' && !['admin','jefe'].includes(req.session.user.rol)){
+  if(tipo === 'no_autorizado_inicial' && (!['admin','jefe'].includes(req.session.user.rol) || req.session.user.supervisa)){ // 3-dic-2026: no la supervisora
     return res.status(403).json({ error:'Solo el propietario/gerente puede registrar una solicitud de reautorización por piezas no autorizadas.' });
   }
   if(tipo === 'no_autorizado_inicial' && (!b.pieza_operacion || !String(b.pieza_operacion).trim())){
@@ -102,7 +102,7 @@ router.patch('/:id', requireAuth, requireRole(...ROLES_EDICION), (req, res)=>{
   // autorizarse desde el rol de Orlando/Beto; requieren admin o jefe (propietario/gerente, tabla 2).
   const LIMITE_AUTORIZACION_SIN_PROPIETARIO = 1000;
   const decisionCambiaAAutorizada = ['autorizado','parcial'].includes(nuevo.decision) && anterior.decision !== nuevo.decision;
-  if(decisionCambiaAAutorizada && Number(nuevo.importe) > LIMITE_AUTORIZACION_SIN_PROPIETARIO && !['admin','jefe'].includes(req.session.user.rol)){
+  if(decisionCambiaAAutorizada && Number(nuevo.importe) > LIMITE_AUTORIZACION_SIN_PROPIETARIO && (!['admin','jefe'].includes(req.session.user.rol) || req.session.user.supervisa)){ // 3-dic-2026: más de $1,000 solo Roberto
     return res.status(403).json({ error:`Complementos por más de $${LIMITE_AUTORIZACION_SIN_PROPIETARIO} MXN requieren autorización del propietario/gerente (admin o jefe).` });
   }
 
@@ -121,7 +121,7 @@ router.patch('/:id', requireAuth, requireRole(...ROLES_EDICION), (req, res)=>{
 // que tenga 12 horas"): reactiva una reautorización (piezas no autorizadas) que sigue sin resolverse. Regresa
 // a la lista de Orlando marcada como REINCIDENCIA, con un plazo nuevo de 12 h contado desde ahora. Solo
 // Roberto (admin/jefe) puede hacerlo. Opcional: "nota" se agrega a la causa para que Orlando vea qué falta.
-router.post('/:id/reincidencia', requireAuth, requireRole('admin','jefe'), (req, res)=>{
+router.post('/:id/reincidencia', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
   const anterior = db.prepare('SELECT * FROM complementos WHERE id = ?').get(req.params.id);
   if(!anterior) return res.status(404).json({ error:'Complemento no encontrado.' });
   if(anterior.tipo !== 'no_autorizado_inicial') return res.status(400).json({ error:'Solo aplica a reautorizaciones por piezas no autorizadas.' });

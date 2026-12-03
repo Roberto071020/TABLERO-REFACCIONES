@@ -1601,6 +1601,9 @@ require('./ptEvidente').asegurarColumnas(db);
 // 30-nov-2026: aviso al cliente por fallas ajenas al siniestro (ver server/hallazgosCliente.js).
 require('./hallazgosCliente').asegurarTabla(db);
 
+// 3-dic-2026: Daniela como supervisora del CDR (ver server/supervisa.js).
+require('./supervisa').asegurarColumnas(db);
+
 // 30-nov-2026 (Roberto): cerrar los vales abiertos con "ninguno" (no había nada pendiente).
 try{ const n = require('./valesPendientes').cerrarValesSinPendiente(db); if(n) console.log(`Vales "ninguno" cerrados: ${n}`); }
 catch(e){ console.error('No se pudieron cerrar los vales "ninguno":', e.message); }

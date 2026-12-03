@@ -12,6 +12,9 @@ process.env.TEST_DB_PATH = TEST_DB;
 
 const app = require('../server/index');
 const db = require('../server/db');
+// 3-dic-2026: estas pruebas revisan lo que el rol 'operativo' NO puede hacer usando a Daniela; desde hoy ella es
+// supervisora del CDR (server/supervisa.js, probado en supervisa-daniela-3dic.test.js), así que aquí se le quita la marca.
+require('../server/db').prepare('UPDATE usuarios SET supervisa = 0').run();
 const F = require('../server/fotos');
 
 const PORT = 3993;

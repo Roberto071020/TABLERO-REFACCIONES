@@ -20,7 +20,8 @@ const DIR_FOTOS = process.env.DATA_DIR ? path.join(process.env.DATA_DIR, 'upload
 // Hora de Veracruz (UTC-6, sin horario de verano) -- mismo criterio que el resto del tablero.
 function ahoraMX(){ const d = new Date(Date.now() - 6 * 3600000).toISOString(); return { fecha: d.slice(0, 10), hora: d.slice(11, 16) }; }
 
-function requiereRegistro(rol){ return !ROLES_EXENTOS.includes(rol); }
+// 3-dic-2026: acepta el usuario de la sesión: la supervisora (Daniela) cuenta como 'jefe' pero SÍ registra su entrada.
+function requiereRegistro(r){ if(r && typeof r === 'object') return !!r.supervisa || !ROLES_EXENTOS.includes(r.rol); return !ROLES_EXENTOS.includes(r); }
 
 function leerTaller(db){
   const f = db.prepare(`SELECT valor FROM configuracion WHERE clave='taller_ubicacion'`).get();

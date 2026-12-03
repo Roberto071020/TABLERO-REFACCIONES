@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../auth');
+const { requireAuth, requireRole, requireRoleDueno } = require('../auth');
 const { registrarAuditoria, auditarCambios, archivarSiniestrosVencidos, calcularRutaAseguradora, sistemaValuacionSugerido, calcularSemaforo, verificarDisponibleParaRevision, requisitosAdmisionFaltantes, marcarHitoGeneradoAutomatico } = require('../utils');
 const whatsappFaseA = require('../whatsappFaseA'); // WhatsApp Fase A -- modo "solo registro", autorizado por Roberto (3-sep-2026)
 const router = express.Router();
@@ -49,9 +49,11 @@ const GRUPOS_CAMPOS_RESTRINGIDOS = [
   { campos:['finiquito_estado','finiquito_fecha','finiquito_observacion','encuesta_estado','encuesta_calificacion','encuesta_comentarios','postventa_resultado'],
     roles:['atencion_cliente','admin','jefe'], nombre:'finiquito/encuesta' }
 ];
-function campoRestringidoSinPermiso(body, rol){
+function campoRestringidoSinPermiso(body, rol, supervisa){
   for(const g of GRUPOS_CAMPOS_RESTRINGIDOS){
     if(g.campos.some(c=> body[c] !== undefined) && !g.roles.includes(rol)) return g.nombre;
+    // 3-dic-2026: valuar y registrar autorizaciones sigue siendo solo de Roberto (no de la supervisora).
+    if(supervisa && g.nombre === 'valuación/autorización' && g.campos.some(c=> body[c] !== undefined)) return g.nombre;
   }
   return null;
 }
@@ -199,7 +201,7 @@ function numeroDuplicado(numero, idPropio){
 router.patch('/:id', requireAuth, (req, res)=>{
   const anterior = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!anterior) return res.status(404).json({ error:'Siniestro no encontrado.' });
-  const moduloSinPermiso = campoRestringidoSinPermiso(req.body, req.session.user.rol);
+  const moduloSinPermiso = campoRestringidoSinPermiso(req.body, req.session.user.rol, req.session.user.supervisa);
   if(moduloSinPermiso) return res.status(403).json({ error: `No tienes permiso para modificar campos de ${moduloSinPermiso}.` });
   if(req.body.numero !== undefined){
     const numeroNuevo = String(req.body.numero || '').trim();
@@ -337,7 +339,7 @@ router.patch('/:id', requireAuth, (req, res)=>{
   }
   if(anterior.entrega_compromiso_gnp === 1 && req.body.fecha_entrega_prevista !== undefined
       && String(req.body.fecha_entrega_prevista) !== String(anterior.fecha_entrega_prevista || '')
-      && !['admin','jefe'].includes(req.session.user.rol)){
+      && (!['admin','jefe'].includes(req.session.user.rol) || req.session.user.supervisa)){ // 3-dic-2026: no la supervisora
     return res.status(403).json({ error:'Esta fecha de entrega es un compromiso obligatorio de GNP establecido por el supervisor; solo Roberto puede moverla.' });
   }
   // 9-nov-2026 (Roberto): "no puede tener fecha de entrega si no está en piso". Capturarla a una unidad que
@@ -595,7 +597,7 @@ router.patch('/:id', requireAuth, (req, res)=>{
 // Sección 8: "ya está todo autorizado pero seguimos esperando que Impart asigne proveedor" -- avisa a
 // Alejandra (para que informe al cliente que va en tiempo, aunque falte proveedor) y a Daniela (para
 // que lo tenga en su radar de seguimiento).
-router.patch('/:id/avisar-proveedores-pendientes', requireAuth, requireRole('admin','jefe'), (req, res)=>{
+router.patch('/:id/avisar-proveedores-pendientes', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
   if(!['autorizada','parcial'].includes(s.estado_autorizacion)){
@@ -616,7 +618,7 @@ router.patch('/:id/avisar-proveedores-pendientes', requireAuth, requireRole('adm
 // Sección 9: el "suelta" del expediente completo (ya autorizado y con proveedor) -- reemplaza el
 // correo que hoy manda Roberto a todo el equipo. Avisa a Alejandra (informar al cliente que ya se
 // puede programar) y a Daniela (seguimiento del pedido en Impart).
-router.patch('/:id/enviar-expediente-completo', requireAuth, requireRole('admin','jefe'), (req, res)=>{
+router.patch('/:id/enviar-expediente-completo', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
   if(!['autorizada','parcial'].includes(s.estado_autorizacion)){
@@ -725,7 +727,7 @@ router.post('/:id/pt-evidente', requireAuth, requireRole('orlando','vanessa','ad
 });
 
 // 27-nov-2026 (Roberto: "Hazlo", juntar unidades duplicadas). Solo admin/jefe. Ver server/fusionar.js.
-router.post('/:id/fusionar-en/:destino', requireAuth, requireRole('admin','jefe'), (req, res)=>{
+router.post('/:id/fusionar-en/:destino', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
   try{ res.json(require('../fusionar').fusionar(db, Number(req.params.id), Number(req.params.destino), req.session.user, registrarAuditoria)); }
   catch(e){ res.status(400).json({ error: e.message }); }
 });

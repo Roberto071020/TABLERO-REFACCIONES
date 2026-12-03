@@ -2,7 +2,7 @@
 const express = require('express');
 const fs = require('fs');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../auth');
+const { requireAuth, requireRole, requireRoleDueno } = require('../auth');
 const { registrarAuditoria } = require('../utils');
 const A = require('../asistencia');
 const router = express.Router();
@@ -13,7 +13,7 @@ router.get('/estado', requireAuth, (req, res) => {
   const { fecha } = A.ahoraMX();
   const taller = A.leerTaller(db);
   // Mientras Roberto no marque la ubicación del taller, nadie queda bloqueado.
-  const requiere = A.requiereRegistro(u.rol) && !!taller;
+  const requiere = A.requiereRegistro(u) && !!taller;
   const r = db.prepare(`SELECT hora_local, retardo FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, fecha);
   res.json({ fecha, requiere, registrado: !!r, hora: r ? r.hora_local : null, retardo: r ? !!r.retardo : false, racha: r ? A.racha(db, u.id, fecha) : 0,
     taller_configurado: !!taller, hora_entrada: A.HORA_ENTRADA });
@@ -21,7 +21,7 @@ router.get('/estado', requireAuth, (req, res) => {
 
 router.post('/entrada', requireAuth, (req, res) => {
   const u = req.session.user;
-  if(!A.requiereRegistro(u.rol)) return res.status(400).json({ error:'Tu usuario no necesita registrar entrada.' });
+  if(!A.requiereRegistro(u)) return res.status(400).json({ error:'Tu usuario no necesita registrar entrada.' });
   const { fecha, hora } = A.ahoraMX();
   const ya = db.prepare(`SELECT hora_local, retardo FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, fecha);
   if(ya) return res.json({ ok:true, hora: ya.hora_local, retardo: !!ya.retardo, ya_registrado: true, racha: A.racha(db, u.id, fecha), primero: A.esPrimeroDelDia(db, u.id, fecha) });
@@ -57,7 +57,7 @@ router.post('/taller', requireAuth, requireRole('admin'), (req, res) => {
   res.json({ ok:true, precision: Number.isFinite(precision) ? Math.round(precision) : null });
 });
 
-router.get('/hoy', requireAuth, requireRole('admin', 'jefe'), (req, res) => {
+router.get('/hoy', requireAuth, requireRoleDueno('admin', 'jefe'), (req, res) => {
   res.json(A.entradasDeHoy(db));
 });
 
@@ -65,7 +65,7 @@ router.get('/:id/foto', requireAuth, (req, res) => {
   const r = db.prepare(`SELECT usuario_id, foto_ruta FROM asistencia WHERE id = ?`).get(req.params.id);
   if(!r || !r.foto_ruta) return res.status(404).json({ error:'Sin foto.' });
   const u = req.session.user;
-  if(!['admin', 'jefe'].includes(u.rol) && u.id !== r.usuario_id) return res.status(403).json({ error:'No tienes permiso.' });
+  if((!['admin', 'jefe'].includes(u.rol) || u.supervisa) && u.id !== r.usuario_id) return res.status(403).json({ error:'No tienes permiso.' });
   const p = A.rutaFoto(r.foto_ruta);
   if(!p || !fs.existsSync(p)) return res.status(404).json({ error:'Sin foto.' });
   res.type('image/jpeg').sendFile(p);

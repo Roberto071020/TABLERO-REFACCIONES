@@ -1,7 +1,7 @@
 // Inicio de Daniela (6-nov-2026) -- ver server/inicioDaniela.js para el proceso y las reglas.
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../auth');
+const { requireAuth, requireRole, requireRoleDueno } = require('../auth');
 const inicio = require('../inicioDaniela');
 const router = express.Router();
 
@@ -10,7 +10,7 @@ router.get('/', requireAuth, requireRole('operativo', 'admin', 'jefe'), (req, re
 });
 
 // Solo Roberto: adelantar o repetir el archivo de correos por aprobar con más de 7 días (no se envían ni se borran).
-router.post('/linea-base', requireAuth, requireRole('admin', 'jefe'), (req, res)=>{
+router.post('/linea-base', requireAuth, requireRoleDueno('admin', 'jefe'), (req, res)=>{
   res.json(inicio.archivarCorreosViejos(db, { usuario: req.session.user }));
 });
 

@@ -14,6 +14,9 @@ if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
 
 const app = require('../server/index');
+// 3-dic-2026: estas pruebas revisan lo que el rol 'operativo' NO puede hacer usando a Daniela; desde hoy ella es
+// supervisora del CDR (server/supervisa.js, probado en supervisa-daniela-3dic.test.js), así que aquí se le quita la marca.
+require('../server/db').prepare('UPDATE usuarios SET supervisa = 0').run();
 const PORT = 3999;
 const BASE = 'http://localhost:' + PORT;
 let server;

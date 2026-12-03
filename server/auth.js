@@ -10,9 +10,19 @@ function requireAuth(req, res, next){
 function requireRole(...roles){
   return (req, res, next)=>{
     if(!req.session || !req.session.user) return res.status(401).json({ error:'No autenticado.' });
-    if(!roles.includes(req.session.user.rol)) return res.status(403).json({ error:'No tienes permiso para esta acción.' });
+    // 3-dic-2026: la supervisora (rol 'jefe' en sesión) conserva también lo de su rol de base ('operativo').
+    const u = req.session.user;
+    if(!roles.includes(u.rol) && !(u.rol_base && roles.includes(u.rol_base))) return res.status(403).json({ error:'No tienes permiso para esta acción.' });
     next();
   };
+}
+// 3-dic-2026: rutas que son solo de Roberto aunque acepten 'jefe' -- la supervisora (Daniela) no entra. Ver server/supervisa.js.
+function requireRoleDueno(...roles){
+  const base = requireRole(...roles);
+  return (req, res, next) => base(req, res, () => {
+    if(req.session.user.supervisa) return res.status(403).json({ error:'Esto solo lo hace Roberto.' });
+    next();
+  });
 }
 
 function login(req, res){
@@ -22,7 +32,7 @@ function login(req, res){
   if(!u || !bcrypt.compareSync(password, u.password_hash)){
     return res.status(401).json({ error:'Credenciales incorrectas.' });
   }
-  req.session.user = { id:u.id, nombre:u.nombre, email:u.email, rol:u.rol };
+  req.session.user = require('./supervisa').aplicarASesion({ id:u.id, nombre:u.nombre, email:u.email, rol:u.rol }, u);
   registrarAuditoria(db, { entidad_tipo:'usuario', entidad_id:u.id, accion:'login', usuario:req.session.user });
   res.json({ user: req.session.user });
 }
@@ -72,7 +82,7 @@ function darDeBaja(req, res){
   const u = db.prepare('SELECT * FROM usuarios WHERE id = ?').get(req.params.id);
   if(!u) return res.status(404).json({ error:'Usuario no encontrado.' });
   if(u.id === req.session.user.id) return res.status(400).json({ error:'No puedes darte de baja a ti mismo.' });
-  if(['admin','jefe'].includes(u.rol)) return res.status(400).json({ error:'Este usuario no se puede dar de baja desde aquí.' });
+  if(['admin','jefe'].includes(u.rol) || u.supervisa) return res.status(400).json({ error:'Este usuario no se puede dar de baja desde aquí.' });
   if(!u.activo) return res.json({ ok:true, ya_estaba:true });
   db.prepare('UPDATE usuarios SET activo = 0 WHERE id = ?').run(u.id);
   registrarAuditoria(db, { entidad_tipo:'usuario', entidad_id:u.id, accion:'baja', usuario:req.session.user });
@@ -82,9 +92,10 @@ function darDeBaja(req, res){
 function cerrarSiInactivo(req, res, next){
   const s = req.session && req.session.user;
   if(!s || !s.id || typeof req.session.destroy !== 'function') return next(); // la "sesión" del acceso de Claude no es real
-  const u = db.prepare('SELECT activo FROM usuarios WHERE id = ?').get(s.id);
-  if(u && u.activo) return next();
+  const u = db.prepare('SELECT * FROM usuarios WHERE id = ?').get(s.id);
+  // 3-dic-2026: la marca de supervisora se aplica (o se quita) sin tener que volver a entrar.
+  if(u && u.activo){ require('./supervisa').aplicarASesion(s, u); return next(); }
   req.session.destroy(() => res.status(401).json({ error:'Sesión expirada. Vuelve a iniciar sesión.' }));
 }
 
-module.exports = { requireAuth, requireRole, login, logout, me, crearUsuario, resetPassword, darDeBaja, cerrarSiInactivo };
+module.exports = { requireAuth, requireRole, requireRoleDueno, login, logout, me, crearUsuario, resetPassword, darDeBaja, cerrarSiInactivo };
