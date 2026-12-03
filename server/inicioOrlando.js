@@ -70,14 +70,42 @@ function calcularInicioOrlando(db){
       AND (s.fecha_entrega_real IS NULL OR s.fecha_entrega_real = '')
     ORDER BY s.revision_tecnica_terminada_en DESC`).all();
 
+  // 3-dic-2026: Zurich y ANA los valúa Orlando (server/valuaOrlando.js): esperando respuesta y por arrancar.
+  const VO = require('./valuaOrlando');
+  const { sumarDiasHabiles } = require('./utils');
+  const hoy = new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10);
+  const esperando = db.prepare(`SELECT ${base}, s.valuacion_fecha_envio, s.autorizacion_fecha_envio, s.estado_autorizacion, s.sistema_valuacion FROM siniestros s
+    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND ${VO.SQL}
+      AND (s.estado_autorizacion IN ('en_autorizacion','por_aclarar')
+        OR ((s.estado_autorizacion IS NULL OR s.estado_autorizacion = '') AND s.valuacion_fecha_envio IS NOT NULL AND s.valuacion_fecha_envio != ''))`).all()
+    .map(x => {
+      const enviada = String(x.autorizacion_fecha_envio || x.valuacion_fecha_envio || '').slice(0, 10);
+      return { ...x, enviada, vencida: !!enviada && hoy > sumarDiasHabiles(enviada, 3), por_aclarar: x.estado_autorizacion === 'por_aclarar' };
+    }).sort((a, b) => (b.vencida - a.vencida) || String(a.enviada || '9999').localeCompare(String(b.enviada || '9999')));
+  const arrancar = db.prepare(`SELECT ${base}, s.estado_autorizacion, s.autorizacion_fecha_respuesta FROM siniestros s
+    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND ${VO.SQL} AND s.estado_autorizacion IN ('autorizada','parcial')
+      AND (s.expediente_completo_enviado_en IS NULL OR s.expediente_completo_enviado_en = '')
+      AND (s.fecha_entrega_real IS NULL OR s.fecha_entrega_real = '')
+      AND EXISTS (SELECT 1 FROM auditoria a WHERE a.entidad_tipo='siniestro' AND a.entidad_id = s.id AND a.campo='estado_autorizacion'
+                  AND a.valor_nuevo IN ('autorizada','parcial') AND a.fecha >= ?)
+    ORDER BY s.autorizacion_fecha_respuesta ASC`).all(VO.LINEA_BASE)
+    .map(x => {
+      const ot = db.prepare(`SELECT 1 FROM archivos WHERE entidad_tipo='siniestro' AND entidad_id=? AND tipo='Orden de trabajo' AND eliminado=0 LIMIT 1`).get(x.siniestro_id);
+      return { ...x, falta_ot: !ot };
+    });
+  // ANA: al llegar al paso 3 Orlando elige BDEO (la valúa él) o ACG (se la envía a Roberto).
+  captura.forEach(x => { x.valua_orlando = String(x.aseguradora || '').trim().toUpperCase() === 'ANA' ? 'elige' : VO.valuaOrlando(x.aseguradora); });
+
   const numeros = {
+    esperando: esperando.length,
+    arrancar: arrancar.length,
     reautorizar: reautorizar.length,
     revisar: revisar.length,
     desarme: desarme.length,
     complementos: complementos.length + reautorizar.length,
     por_enviar: captura.length,
   };
-  return { numeros, reautorizar, revisar, desarme, complementos, captura, revisadas, horas_reautorizacion: HORAS_REAUTORIZACION };
+  return { numeros, reautorizar, revisar, desarme, complementos, captura, revisadas, esperando, arrancar, horas_reautorizacion: HORAS_REAUTORIZACION };
 }
 
 module.exports = { calcularInicioOrlando };

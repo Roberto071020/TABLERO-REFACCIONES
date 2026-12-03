@@ -55,7 +55,9 @@ router.post('/', requireAuth, requireRole(...ROLES_EDICION), (req, res)=>{
   const tipo = TIPOS.includes(b.tipo) ? b.tipo : 'dano_oculto';
   // Solo Roberto (admin/jefe) detecta piezas no autorizadas al revisar la evaluación -- Orlando/Beto
   // siguen pudiendo registrar complementos por daño oculto como siempre.
-  if(tipo === 'no_autorizado_inicial' && (!['admin','jefe'].includes(req.session.user.rol) || req.session.user.supervisa)){ // 3-dic-2026: no la supervisora
+  // 3-dic-2026: también Orlando en Zurich/ANA (las valúa él); la supervisora no.
+  const sinRe = tipo === 'no_autorizado_inicial' ? db.prepare('SELECT aseguradora, sistema_valuacion FROM siniestros WHERE id = ?').get(b.siniestro_id) : null;
+  if(tipo === 'no_autorizado_inicial' && !require('../valuaOrlando').puedeComoValuador(req.session.user, sinRe && sinRe.aseguradora, sinRe && sinRe.sistema_valuacion)){
     return res.status(403).json({ error:'Solo el propietario/gerente puede registrar una solicitud de reautorización por piezas no autorizadas.' });
   }
   if(tipo === 'no_autorizado_inicial' && (!b.pieza_operacion || !String(b.pieza_operacion).trim())){

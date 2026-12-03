@@ -2130,11 +2130,22 @@ async function viewInicioOrlando(){
       </div>`))}
   ${seccionInicio('captura', '4. Captura y envío a Roberto', 'Lo que antes hacía Vanessa: cada unidad te dice su siguiente paso. ⚠️ Aunque mandes el correo, si no terminas aquí a Roberto NO le llega para valuar.', d.captura,
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.revision_tecnica_terminada_en)}
-      <div style="margin-bottom:10px;"><span class="badge ambar">${PASO[x.paso][0]}</span> <span class="subtle">Paso ${x.paso === 'excel' ? 1 : x.paso === 'fotos' ? 2 : 3} de 3</span></div>
+      <div style="margin-bottom:10px;"><span class="badge ambar">${x.paso === 'enviar' && x.valua_orlando === 'elige' ? 'Lista: BDEO la valúas tú · ACG va a Roberto' : x.paso === 'enviar' && x.valua_orlando ? 'Lista: valúala y envíala a la aseguradora' : PASO[x.paso][0]}</span> <span class="subtle">Paso ${x.paso === 'excel' ? 1 : x.paso === 'fotos' ? 2 : 3} de 3</span>${x.valua_orlando === true ? ' <span class="badge azul">La valúas tú</span>' : ''}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn" onclick="orlCaptura(${x.siniestro_id})">📋 Captura y envío</button>
         <button class="btn ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
       </div>`))}
+  ${/* 3-dic-2026 (Roberto: "Zurich y ANA los valúa él"): lo que antes era de Roberto, solo para esas dos aseguradoras. */''}
+  ${seccionInicio('orl-esperando', '5. Zurich y ANA: esperando a la aseguradora', 'Las valuaste tú. Cuando contesten, regístralo aquí. En rojo, las de más de 3 días hábiles.', d.esperando || [],
+    x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x))}
+      <div style="margin-bottom:10px;">${x.vencida ? `<span class="badge rojo">Sin respuesta desde ${esc(fechaCorta(x.enviada))}</span>`
+        : x.enviada ? `<span class="badge azul">Enviada el ${esc(fechaCorta(x.enviada))}</span>` : '<span class="badge gris">Sin fecha de envío</span>'}
+        ${x.sistema_valuacion ? ` <span class="badge gris">${esc(x.sistema_valuacion)}</span>` : ''}${x.por_aclarar ? ' <span class="badge ambar">Por aclarar</span>' : ''}</div>
+      <button class="btn" onclick="robRespuesta(${x.siniestro_id}, '${esc(x.vehiculo || x.siniestro_numero)}')">✅ Llegó la respuesta</button>`))}
+  ${seccionInicio('orl-arrancar', '6. Zurich y ANA: arrancar', 'Autorizadas. Con la OT y los proveedores, envía el expediente completo: se avisa a Alejandra y Daniela.', d.arrancar || [],
+    x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x))}
+      <div style="margin-bottom:10px;">${x.falta_ot ? '<span class="badge ambar">Falta subir la OT</span>' : '<span class="badge verde">Lista para arrancar</span>'}${x.estado_autorizacion === 'parcial' ? ' <span class="badge ambar">Autorización parcial</span>' : ''}</div>
+      <button class="btn" onclick="enviarExpedienteCompleto(${x.siniestro_id})">🚀 Enviar expediente completo</button>`))}
   ${seccionInicio('revisadas', 'Mis revisiones recientes', 'Si cambió el tipo de reparación, corrígelo aquí (últimos 15 días).', d.revisadas || [],
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.revision_tecnica_terminada_en)}
       <div style="margin-bottom:10px;"><span class="badge ${x.tipo_reparacion ? 'azul' : 'rojo'}">${esc(TIPO_REP[x.tipo_reparacion] || 'Sin tipo de reparación')}</span>${x.pt_evidente ? ' <span class="badge rojo">💥 PT evidente</span>' : ''}</div>
@@ -2143,7 +2154,7 @@ async function viewInicioOrlando(){
         <button class="btn small ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
       </div>`), { cerrada: true })}
   ${seccionCalidad(apoyo, { apoyo:true })}
-  ${!(n.revisar + n.desarme + n.complementos + n.por_enviar) ? '<div class="empty" style="margin-top:12px;">🎉 No tienes pendientes por ahora.</div>' : ''}`;
+  ${!(n.revisar + n.desarme + n.complementos + n.por_enviar + (n.esperando || 0) + (n.arrancar || 0)) ? '<div class="empty" style="margin-top:12px;">🎉 No tienes pendientes por ahora.</div>' : ''}`;
 }
 function orlRevisar(id, nombre){
   showModal(`
@@ -2291,19 +2302,64 @@ async function orlPtEvidenteGuardar(id, gnp){
 const ORL_PASOS = [['excel', 'Capturé en Excel'], ['fotos', 'Fotos y carpeta completas'], ['enviar', 'Enviada a Roberto']];
 async function orlCaptura(id){
   let s; try{ s = await api('GET', '/api/siniestros/' + id); }catch(e){ return; }
-  const hecho = { excel: !!s.excel_capturado, fotos: !!s.fotos_completas, enviar: !!s.enviado_propietario };
-  const siguiente = ORL_PASOS.find(([k]) => !hecho[k]);
-  showModal(`<h3 style="margin-top:0;">📋 Captura y envío a Roberto</h3>
+  // 3-dic-2026: en Zurich el paso 3 es "Valué y envié a la aseguradora" (la valúa Orlando). En ANA elige:
+  // BDEO la valúa él; ACG se la envía a Roberto (Roberto: "los que se valúen de ANA mediante ACG sí lo hago yo").
+  const aseg = String(s.aseguradora || '').trim().toUpperCase();
+  const esAna = aseg === 'ANA';
+  const valuaYo = aseg === 'ZURICH' || (esAna && s.sistema_valuacion !== 'ACG');
+  const hecho = { excel: !!s.excel_capturado, fotos: !!s.fotos_completas, enviar: !!s.valuacion_fecha_envio || !!s.enviado_propietario };
+  const pasos = esAna ? [ORL_PASOS[0], ORL_PASOS[1], ['enviar', s.sistema_valuacion === 'ACG' ? 'Enviada a Roberto (ACG)' : s.valuacion_fecha_envio ? 'Valué y envié (BDEO)' : 'BDEO: la valúo yo · ACG: va a Roberto']]
+    : valuaYo ? [ORL_PASOS[0], ORL_PASOS[1], ['enviar', 'Valué y envié a la aseguradora']] : ORL_PASOS;
+  const siguiente = pasos.find(([k]) => !hecho[k]);
+  showModal(`<h3 style="margin-top:0;">📋 ${valuaYo ? 'Captura y valuación' : 'Captura y envío a Roberto'}</h3>
     ${orlCajaUnidad({ vehiculo: s.vehiculo, placas: s.placas, numero: s.numero })}
     <div style="display:flex;flex-direction:column;gap:8px;">
-      ${ORL_PASOS.map(([k, t], i) => hecho[k]
+      ${pasos.map(([k, t], i) => hecho[k]
         ? `<div style="padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-weight:600;">✔ ${i + 1}. ${t}</div>`
         : siguiente && siguiente[0] === k
-          ? `<button class="btn" style="text-align:left;padding:12px;" onclick="orlCapturaPaso(${id}, '${k}')">${i + 1}. ${t}</button>`
+          ? `<button class="btn" style="text-align:left;padding:12px;" onclick="${esAna && k === 'enviar' ? `orlAnaSistema(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : valuaYo && k === 'enviar' ? `orlValueEnvie(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}', '${esc(s.aseguradora || '')}')` : `orlCapturaPaso(${id}, '${k}')`}">${i + 1}. ${t}</button>`
           : `<div style="padding:10px 12px;border-radius:10px;border:1px dashed var(--border);color:var(--gris-500);">${i + 1}. ${t}</div>`).join('')}
     </div>
-    ${!siguiente ? '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> a Roberto ya le llegó para valuar.</p>' : ''}
+    ${!siguiente ? (valuaYo && s.valuacion_fecha_envio ? '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> ya está en "Esperando a la aseguradora".</p>' : '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> a Roberto ya le llegó para valuar.</p>') : ''}
     <div class="modal-actions"><button class="btn ${siguiente ? 'secondary' : ''}" onclick="orlCapturaCerrar()">${siguiente ? 'Cerrar (sigo después)' : 'Cerrar'}</button></div>`);
+}
+// 3-dic-2026: "Valué y envié" de Orlando para Zurich y ANA. En ANA elige BDEO o ACG (Roberto: "solo cuando sea ANA").
+function orlAnaSistema(id, nombre){
+  showModal(`<h3 style="margin-top:0;">ANA: ¿por dónde se valúa?</h3>
+    <p class="subtle" style="margin-top:0;">${esc(nombre)}</p>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="btn" style="text-align:left;padding:12px;" onclick="orlValueEnvie(${id}, '${esc(nombre).replace(/'/g, '&#39;')}', 'ANA')">📱 BDEO: la valúo yo</button>
+      <button class="btn secondary" style="text-align:left;padding:12px;" onclick="orlAnaAcg(${id})">🖥️ ACG: se la envío a Roberto</button>
+    </div>
+    <div class="modal-actions"><button class="btn secondary" onclick="orlCaptura(${id})">← Atrás</button></div>`);
+}
+async function orlAnaAcg(id){
+  try{ await api('PATCH', '/api/siniestros/' + id, { sistema_valuacion:'ACG' }); await orlCapturaPaso(id, 'enviar'); }catch(e){}
+}
+function orlValueEnvie(id, nombre, aseguradora){
+  const ana = String(aseguradora || '').trim().toUpperCase() === 'ANA'; // en ANA, aquí siempre es BDEO (ACG va a Roberto)
+  showModal(`
+    <h3>Valué y envié</h3>
+    <p class="subtle" style="margin-top:0;">${esc(nombre)} · ${esc(aseguradora)}</p>
+    ${ana ? '<p style="margin:0 0 8px;"><span class="badge azul">📱 Por BDEO</span></p>' : ''}
+    <div class="field"><label>¿Qué día la enviaste a la aseguradora?</label><input id="orl_fecha" type="date" value="${hoyLocalISO()}" max="${hoyLocalISO()}"></div>
+    <div class="row-flex">
+      <div class="field"><label>Folio (opcional)</label><input id="orl_folio"></div>
+      <div class="field"><label>Importe (opcional)</label><input id="orl_importe" type="number" step="0.01" inputmode="decimal"></div>
+    </div>
+    <div class="modal-actions"><button class="btn secondary" onclick="${ana ? `orlAnaSistema(${id}, '${esc(nombre).replace(/'/g, '&#39;')}')` : `orlCaptura(${id})`}">← Atrás</button><button class="btn" onclick="orlGuardarValuacion(${id}, ${ana})">Guardar</button></div>`);
+}
+async function orlGuardarValuacion(id, ana){
+  const fecha = document.getElementById('orl_fecha').value;
+  if(!fecha){ toast('Indica la fecha de envío.', 'error'); return; }
+  const folio = document.getElementById('orl_folio').value.trim(), importe = document.getElementById('orl_importe').value;
+  try{
+    await api('PATCH', '/api/siniestros/' + id, { sistema_valuacion: ana ? 'BDEO' : 'Sistema propio (Zurich)',
+      valuacion_fecha_envio: fecha, estado_valuacion:'enviada', estado_autorizacion:'en_autorizacion', autorizacion_fecha_envio: fecha,
+      ...(folio ? { valuacion_folio: folio } : {}), ...(importe !== '' ? { valuacion_importe: Number(importe) } : {}) });
+    toast('Registrada. Ahora está en "Esperando a la aseguradora".', 'success');
+    orlCaptura(id);
+  }catch(e){}
 }
 async function orlCapturaPaso(id, paso){
   const hoy = hoyLocalISO();

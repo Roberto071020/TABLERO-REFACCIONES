@@ -203,6 +203,12 @@ router.patch('/:id', requireAuth, (req, res)=>{
   if(!anterior) return res.status(404).json({ error:'Siniestro no encontrado.' });
   const moduloSinPermiso = campoRestringidoSinPermiso(req.body, req.session.user.rol, req.session.user.supervisa);
   if(moduloSinPermiso) return res.status(403).json({ error: `No tienes permiso para modificar campos de ${moduloSinPermiso}.` });
+  // 3-dic-2026 (Roberto: "solo cuando sea ANA necesito que se pueda seleccionar si es por BDEO o ACG"): al registrar el
+  // envío de la valuación de una unidad ANA, el sistema es obligatorio.
+  if(req.body.valuacion_fecha_envio && String(anterior.aseguradora || '').trim().toUpperCase() === 'ANA'){
+    const sis = req.body.sistema_valuacion !== undefined ? req.body.sistema_valuacion : anterior.sistema_valuacion;
+    if(!require('../valuaOrlando').SISTEMAS_ANA.includes(sis)) return res.status(400).json({ error:'En ANA indica si la valuación fue por BDEO o por ACG.' });
+  }
   if(req.body.numero !== undefined){
     const numeroNuevo = String(req.body.numero || '').trim();
     if(!numeroNuevo) return res.status(400).json({ error:'El número de siniestro no puede quedar vacío.' });
@@ -597,9 +603,11 @@ router.patch('/:id', requireAuth, (req, res)=>{
 // Sección 8: "ya está todo autorizado pero seguimos esperando que Impart asigne proveedor" -- avisa a
 // Alejandra (para que informe al cliente que va en tiempo, aunque falte proveedor) y a Daniela (para
 // que lo tenga en su radar de seguimiento).
-router.patch('/:id/avisar-proveedores-pendientes', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
+router.patch('/:id/avisar-proveedores-pendientes', requireAuth, requireRole('admin','jefe','orlando'), (req, res)=>{
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
+  // 3-dic-2026: Roberto, y Orlando en Zurich/ANA (las valúa él). La supervisora no.
+  if(!require('../valuaOrlando').puedeComoValuador(req.session.user, s.aseguradora, s.sistema_valuacion)) return res.status(403).json({ error: req.session.user.rol === 'orlando' ? 'Solo en Zurich y ANA por BDEO lo haces tú; las demás las arranca Roberto.' : 'Esto solo lo hace Roberto.' });
   if(!['autorizada','parcial'].includes(s.estado_autorizacion)){
     return res.status(400).json({ error:'La valuación debe estar autorizada (total o parcial) antes de avisar que faltan proveedores.' });
   }
@@ -618,9 +626,11 @@ router.patch('/:id/avisar-proveedores-pendientes', requireAuth, requireRoleDueno
 // Sección 9: el "suelta" del expediente completo (ya autorizado y con proveedor) -- reemplaza el
 // correo que hoy manda Roberto a todo el equipo. Avisa a Alejandra (informar al cliente que ya se
 // puede programar) y a Daniela (seguimiento del pedido en Impart).
-router.patch('/:id/enviar-expediente-completo', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
+router.patch('/:id/enviar-expediente-completo', requireAuth, requireRole('admin','jefe','orlando'), (req, res)=>{
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
+  // 3-dic-2026: Roberto, y Orlando en Zurich/ANA (las valúa él). La supervisora no.
+  if(!require('../valuaOrlando').puedeComoValuador(req.session.user, s.aseguradora, s.sistema_valuacion)) return res.status(403).json({ error: req.session.user.rol === 'orlando' ? 'Solo en Zurich y ANA por BDEO lo haces tú; las demás las arranca Roberto.' : 'Esto solo lo hace Roberto.' });
   if(!['autorizada','parcial'].includes(s.estado_autorizacion)){
     return res.status(400).json({ error:'La valuación debe estar autorizada (total o parcial) antes de enviar el expediente completo.' });
   }

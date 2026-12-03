@@ -71,6 +71,9 @@ function pendientesOrlando(db){
   const rec = recordatorioReautorizaciones(d.reautorizar.filter(c => !c.con_daniela));
   if(rec) lista.push(rec);
   for(const x of d.revisar) lista.push({ clave:`revisar-${x.siniestro_id}`, titulo:'🔍 Unidad nueva por revisar', cuerpo:unidad(x) });
+  // 3-dic-2026: Zurich y ANA los valúa Orlando -> avisos de su respuesta vencida (3 días hábiles) y de su arranque.
+  for(const x of d.esperando || []) if(x.vencida) lista.push({ clave:`espv-${x.siniestro_id}-${x.enviada}`, titulo:'⏰ Sin respuesta de la aseguradora', cuerpo:`${unidad(x)}: enviada el ${x.enviada}, ya pasaron 3 días hábiles.` });
+  for(const x of d.arrancar || []) lista.push({ clave:`arrq-${x.siniestro_id}`, titulo:'🚀 Autorizada: falta enviar el expediente completo', cuerpo:`${unidad(x)}: con OT y proveedores, toca "Enviar expediente completo".` });
   for(const c of d.complementos) lista.push({ clave:`comp-${c.id}`, titulo:'🛠️ Complemento por daño oculto', cuerpo:`${unidad(c)}: ${c.causa || ''}` });
   // 23-nov-2026. Roberto: "que se genere el recordatorio para Orlando que si no termina en tablero no me va a llegar"
   // (los expedientes se mandaban por correo pero no se terminaba "Captura y envío a Roberto" y no le salían por valuar).

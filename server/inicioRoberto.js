@@ -13,6 +13,7 @@
 const { sumarDiasHabiles } = require('./utils');
 const { calcularPanoramaBeto } = require('./panoramaBeto');
 const { unidadesPorRevisarCalidad, HORAS_APOYO } = require('./calidadPendiente');
+const VO = require('./valuaOrlando'); // 3-dic-2026: Zurich y ANA los valúa Orlando (no le llegan a Roberto)
 
 const LINEA_BASE_DESDE = process.env.LINEA_BASE_ROBERTO || '2026-11-09';
 const LIMITE_COMPLEMENTO = 1000; // mismo límite que server/routes/complementos.js (LIMITE_AUTORIZACION_SIN_PROPIETARIO)
@@ -39,13 +40,13 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
     .sort((a, b) => a.horas_restantes - b.horas_restantes);
 
   const porValuar = db.prepare(`SELECT ${base}, s.pt_evidente, s.expediente_listo_fecha, s.actualizado_en FROM siniestros s
-    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND s.estado_expediente = 'listo_para_valuacion'
+    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND s.estado_expediente = 'listo_para_valuacion' AND NOT ${VO.SQL}
       AND (s.valuacion_fecha_envio IS NULL OR s.valuacion_fecha_envio = '')
       AND (s.estado_autorizacion IS NULL OR s.estado_autorizacion = '')
     ORDER BY COALESCE(s.expediente_listo_fecha, s.actualizado_en) ASC`).all();
 
   const esperando = db.prepare(`SELECT ${base}, s.valuacion_fecha_envio, s.autorizacion_fecha_envio, s.estado_autorizacion FROM siniestros s
-    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado'
+    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND NOT ${VO.SQL}
       AND (s.estado_autorizacion IN ('en_autorizacion','por_aclarar')
         OR ((s.estado_autorizacion IS NULL OR s.estado_autorizacion = '') AND s.valuacion_fecha_envio IS NOT NULL AND s.valuacion_fecha_envio != ''))`).all()
     .map(s => {
@@ -56,7 +57,7 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
     .sort((a, b) => (b.vencida - a.vencida) || String(a.enviada || '9999').localeCompare(String(b.enviada || '9999')));
 
   const porArrancar = db.prepare(`SELECT ${base}, s.estado_autorizacion, s.autorizacion_fecha_respuesta FROM siniestros s
-    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND s.estado_autorizacion IN ('autorizada','parcial')
+    WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND s.estado_autorizacion IN ('autorizada','parcial') AND NOT ${VO.SQL}
       AND (s.expediente_completo_enviado_en IS NULL OR s.expediente_completo_enviado_en = '')
       AND (s.fecha_entrega_real IS NULL OR s.fecha_entrega_real = '')
       AND EXISTS (SELECT 1 FROM auditoria a WHERE a.entidad_tipo='siniestro' AND a.entidad_id = s.id AND a.campo='estado_autorizacion'
