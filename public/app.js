@@ -335,7 +335,10 @@ const TABS = [
   // Bandeja manual asistida de WhatsApp (rama whatsapp-bandeja-manual, 14-sep-2026): abierta a TODOS los
   // usuarios autenticados para consultar pendientes/historial -- el envío/confirmación en sí ya se acota
   // por rol dentro de la propia vista (whatsappBandeja.ROLES_ENVIO en el backend), no aquí en el menú.
-  {k:'whatsapp', label:'WhatsApp'}
+  // 3-dic-2026. Roberto vio "cero mensajes pendientes" aquí mientras Alejandra tenía 38 avisos por mandar: esta bandeja es
+  // el piloto de septiembre (apagado, sin mensajes). Los avisos reales viven en el inicio de Alejandra y en las alertas
+  // de Roberto. Se oculta del menú (roles vacío); el código se queda por si se retoma.
+  {k:'whatsapp', label:'WhatsApp', roles:[]}
 ];
 // Contador discreto de pendientes junto al acceso de "WhatsApp" en el menú general -- se actualiza en
 // segundo plano (no bloquea el render de las pestañas) y se vuelve a pedir cada vez que se navega.

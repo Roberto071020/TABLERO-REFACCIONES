@@ -88,7 +88,9 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
     try{ listas = calcularPanoramaBeto(db).filter(x => (x.prioridad === 3 || x.prioridad === 3.5) && !x.estado_produccion).map(unidad); }catch(e){}
     const calidad = unidadesPorRevisarCalidad(db, { minHoras: HORAS_APOYO }).map(s => ({ ...unidad(s), detalle: unidad(s).detalle + ` · terminada hace ${Math.floor(s.horas_terminada / 24)} día(s)` }));
     let sinAviso = [];
-    try{ sinAviso = require('./inicioAlejandra').calcularInicioAlejandra(db).tarjetas.filter(t => t.tipo === 'seguimiento' || t.tipo === 'aviso')
+    // Primero los clientes que llevan días sin ningún aviso, luego los avisos de etapa por mandar.
+    try{ const tj = require('./inicioAlejandra').calcularInicioAlejandra(db).tarjetas;
+      sinAviso = tj.filter(t => t.tipo === 'seguimiento').concat(tj.filter(t => t.tipo === 'aviso'))
       .map(t => ({ id: t.id, numero: t.numero, detalle: [t.vehiculo, t.motivo].filter(Boolean).join(' · ') })); }catch(e){}
     let piezas = [];
     try{ piezas = require('./inicioDaniela').calcularInicioDaniela(db).vencidas
@@ -104,10 +106,11 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
     alertas = [
       { clave:'inconformes', titulo:'Clientes GNP inconformes en la entrega (no se les pidió la encuesta)', quien:'ti', items: inconformes },
       { clave:'detenidas', titulo:'Unidades detenidas', quien:'quien indica el motivo', items: detenidas },
+      // 3-dic-2026 (Roberto: "a mí me aparece en cero mensajes pendientes" -- veía la bandeja vieja): título claro.
+      { clave:'avisos', titulo:'Avisos de WhatsApp pendientes de Alejandra', quien:'Alejandra', items: sinAviso },
       { clave:'vencidas', titulo:'Entregas vencidas', quien:'Beto y Alejandra', items: vencidas },
       { clave:'listas', titulo:'Listas para iniciar y sin tocar', quien:'Beto', items: listas },
       { clave:'calidad', titulo:'Terminadas sin revisión de calidad (+1 día)', quien:'Beto', items: calidad },
-      { clave:'avisos', titulo:'Clientes por avisar o sin aviso (+3 días)', quien:'Alejandra', items: sinAviso },
       { clave:'piezas', titulo:'Piezas vencidas', quien:'Daniela', items: piezas },
     ].filter(a => a.items.length);
   }

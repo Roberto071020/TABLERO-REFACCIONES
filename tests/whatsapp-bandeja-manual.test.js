@@ -419,7 +419,8 @@ test('WB-11: GET /envios/:id devuelve el enlace de un mensaje reservado por mí;
 // ===================== WB-12: verificación del frontend (markers) =====================
 test('WB-12: la pantalla "WhatsApp" existe en el menú y expone únicamente el flujo esperado (sin filtros avanzados, plantilla, redacción manual ni envío masivo)', async () => {
   const appJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
-  assert.match(appJs, /\{k:'whatsapp', label:'WhatsApp'\}/, 'debe existir la pestaña "WhatsApp" en el menú, sola (sin roles restringidos)');
+  // 3-dic-2026 (Roberto): la bandeja piloto se oculta del menú (roles vacío); la vista y su código se conservan.
+  assert.match(appJs, /\{k:'whatsapp', label:'WhatsApp', roles:\[\]\}/, 'la pestaña "WhatsApp" queda oculta del menú');
   assert.match(appJs, /async function viewWhatsapp\(\)/);
   assert.match(appJs, /function enviarPorWhatsappBandeja\(/);
   assert.match(appJs, /function confirmarEnvioWhatsappBandeja\(/);
