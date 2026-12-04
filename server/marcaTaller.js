@@ -39,6 +39,7 @@ function transformar(ruta, texto){
     texto = texto.split('roveytia@hotmail.com').join((/[^,\s]+@hotmail\.com/.exec(taller.ccGnp) || ['roveytia@hotmail.com'])[0]);
     texto = texto.replace("{k:'carga', label:'Carga masiva', roles:['operativo','admin']}", "{k:'carga', label:'Carga masiva', roles:" + JSON.stringify(taller.rolesCargaMasiva).replace(/"/g, "'") + "}");
   }
+  if(ruta === '/app.js' && taller.pantallasJefe) texto = texto.replace('const PANTALLAS_JEFE = null;', 'const PANTALLAS_JEFE = ' + JSON.stringify(taller.pantallasJefe) + ';');
   if(ruta === '/app.js' && taller.aseguradoras){
     texto = texto.replace(/^const ASEGURADORAS = \[[^\]]*\];/m, 'const ASEGURADORAS = ' + JSON.stringify(taller.aseguradoras) + ';');
   }

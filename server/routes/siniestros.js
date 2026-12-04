@@ -26,10 +26,10 @@ const GRUPOS_CAMPOS_RESTRINGIDOS = [
   { campos:['estado_revision_tecnica','riesgo_seguridad','riesgo_seguridad_motivo','estado_evidencia','tipo_reparacion'],
     roles:['orlando','admin','jefe'], nombre:'revisión técnica' },
   { campos:['fecha_borrador_captura','excel_capturado','excel_capturado_fecha','fotos_completas','fotos_completas_fecha','enviado_propietario','enviado_propietario_fecha'],
-    roles:['orlando','vanessa','admin','jefe'], nombre:'captura y envío' },
+    roles:['orlando','vanessa','admin','jefe', ...require('../taller').rolesArmadoExtra], nombre:'captura y envío' }, // 4-dic-2026: Melany en Pits Boca
   { campos:['estado_expediente','sistema_valuacion','expediente_folio','expediente_listo_fecha'],
     // Orlando absorbe temporalmente la captura de Vanessa (incapacidad, 31-ago-2026).
-    roles:['vanessa','orlando','admin','jefe'], nombre:'expediente digital' },
+    roles:['vanessa','orlando','admin','jefe', ...require('../taller').rolesArmadoExtra], nombre:'expediente digital' },
   { campos:['valuacion_folio','valuacion_version','valuacion_importe','valuacion_fecha_envio','valuacion_fecha_respuesta','valuacion_observaciones',
       'estado_autorizacion','autorizacion_fecha_envio','autorizacion_fecha_respuesta','autorizador','autorizacion_importe','autorizacion_restricciones',
       'piezas_autorizadas_cambio','estado_valuacion'],

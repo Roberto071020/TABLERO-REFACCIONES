@@ -61,6 +61,21 @@ test('PB-5 (3-dic): al reiniciar, el rol de la lista se corrige (Juan José de c
   assert.equal(db.prepare("SELECT rol FROM usuarios WHERE email='juanjose.regueiro'").get().rol, 'jefe');
 });
 
+test('PB-6 (4-dic): Melany arma el expediente y lo envía; Carolina tiene sus tres pantallas', async () => {
+  const bcrypt = require('bcryptjs');
+  db.prepare("UPDATE usuarios SET password_hash=? WHERE email='melany.silva'").run(bcrypt.hashSync('prueba-123', 4));
+  const r = await fetch(URL + '/api/auth/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email:'melany.silva', password:'prueba-123' }) });
+  assert.equal(r.status, 200);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  const h = { 'Content-Type':'application/json', cookie };
+  assert.equal((await fetch(URL + '/api/inicio-orlando', { headers: h })).status, 200, 've "Armar expediente"');
+  const id = db.prepare("INSERT INTO siniestros (numero, aseguradora, ubicacion) VALUES ('PB-EXP-1','GNP','Piso')").run().lastInsertRowid;
+  const p = await fetch(URL + '/api/siniestros/' + id, { method:'PATCH', headers: h, body: JSON.stringify({ excel_capturado:1, fotos_completas:1 }) });
+  assert.equal(p.status, 200, 'puede capturar');
+  const js = await (await fetch(URL + '/app.js')).text();
+  assert.match(js, /const PANTALLAS_JEFE = \{"carolina.sanchez":\["revision","patio","refacciones"\]\};/);
+});
+
 test('PB-3: el corte de las 3 junta en Carolina lo de Beto, Daniela y Orlando', () => {
   const { calcularCorteTarde } = require('../server/corteTarde');
   const d = calcularCorteTarde(db);

@@ -7,7 +7,8 @@ const { calcularInicioOrlando } = require('../inicioOrlando');
 const { unidadesPorRevisarCalidad, HORAS_APOYO } = require('../calidadPendiente');
 const router = express.Router();
 
-router.get('/', requireAuth, requireRole('orlando', 'vanessa', 'admin', 'jefe'), (req, res)=>{
+// 4-dic-2026: en Pits Boca Melany (atención al cliente) arma el expediente y lo envía a Roberto (ver server/taller.js).
+router.get('/', requireAuth, requireRole('orlando', 'vanessa', 'admin', 'jefe', ...require('../taller').rolesArmadoExtra), (req, res)=>{
   res.json(calcularInicioOrlando(db));
 });
 

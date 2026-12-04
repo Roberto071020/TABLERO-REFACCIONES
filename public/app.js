@@ -1209,7 +1209,11 @@ function linkWhatsappSegunDispositivo(link){
 }
 
 async function viewInicioAlejandra(){
-  const [d, apoyoCalidad] = await Promise.all([api('GET', '/api/inicio-alejandra'), api('GET', '/api/inicio-orlando/calidad-pendiente?apoyo=1').catch(() => [])]);
+  // 4-dic-2026 (Pits Boca, Roberto: "tú revisas los daños y tomas las fotos ... y Melany arma el expediente y me lo manda
+  // para valuar"): si el servidor le permite a este usuario la captura (solo en Pits Boca), le sale la sección de
+  // "Armar expediente y enviar a Roberto". En Servicio Cristian la petición responde 403 y no aparece nada.
+  const [d, apoyoCalidad, orlCap] = await Promise.all([api('GET', '/api/inicio-alejandra'), api('GET', '/api/inicio-orlando/calidad-pendiente?apoyo=1').catch(() => []),
+    api('GET', '/api/inicio-orlando', null, { silent:true }).catch(() => null)]);
   ALE.tarjetas = d.tarjetas;
   const n = d.numeros;
   const tarjetaNum = (num, texto, color, sec) => `<div class="card ${color}" onclick="aleIrA('${sec}')"><div class="num">${num}</div><div class="label">${texto}</div></div>`;
@@ -1239,8 +1243,21 @@ async function viewInicioAlejandra(){
     ${n.sin_datos ? tarjetaNum(n.sin_datos, 'Sin teléfono (no les llega su aviso)', 'rojo', 'datos') : ''}
   </div>
   ${n.seguimiento === 0 && n.seguimientos_hechos_hoy >= d.max_seguimientos_dia ? `<p class="subtle" style="margin-top:-8px;">✅ Ya hiciste los ${d.max_seguimientos_dia} seguimientos de hoy. Mañana te salen los siguientes.</p>` : ''}
+  ${orlCap && orlCap.captura && orlCap.captura.length ? seccionArmarExpediente(orlCap.captura) : ''}
   ${secciones || '<div class="empty" style="margin-top:12px;">🎉 Terminaste todo lo de hoy.</div>'}
   ${seccionCalidad(apoyoCalidad, { apoyo:true })}`;
+}
+// 4-dic-2026: misma tarjeta que "Captura y envío a Roberto" de la pantalla de revisión, para quien arma el expediente
+// desde la pantalla de recepción (Melany en Pits Boca). Usa la misma ventana de 3 pasos (orlCaptura).
+function seccionArmarExpediente(items){
+  const sub = x => [x.placas, x.cliente_nombre, x.aseguradora].filter(Boolean).map(esc).join(' · ');
+  const PASO = { excel:'Captúrala en Excel', fotos:'Completa fotos y carpeta', enviar:'Lista: envíasela a Roberto' };
+  return seccionInicio('armar-exp', 'Armar expediente y enviar a Roberto', 'Ya están revisadas. Captura, completa fotos y carpeta, y envíasela a Roberto. ⚠️ Si no terminas aquí, a Roberto NO le llega para valuar.', items,
+    x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.revision_tecnica_terminada_en)}
+      <div style="margin-bottom:10px;"><span class="badge ambar">${PASO[x.paso] || ''}</span> <span class="subtle">Paso ${x.paso === 'excel' ? 1 : x.paso === 'fotos' ? 2 : 3} de 3</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn" onclick="orlCaptura(${x.siniestro_id})">📋 Armar y enviar</button>
+      </div>`));
 }
 function aleIrA(sec){
   const el = document.getElementById('ale-' + sec);
@@ -2107,7 +2124,6 @@ async function viewInicioOrlando(){
         <button class="btn" onclick="FotosSC.abrirSubirFotos(${c.siniestro_id}, 'reautorizacion', { titulo:'Fotos editadas para reautorizar' })">📷 Subir fotos editadas</button>
         ${c.fotos_editadas ? `<button class="btn secondary" onclick="orlComplementoEnviado(${c.id}, true)">✔ Ya se enviaron</button>` : ''}
         ${c.con_daniela ? '' : `<button class="btn secondary" onclick="orlConDaniela(${c.id})">⏸ Depende de Daniela</button>`}
-        ${/* 4-dic-2026 (Orlando): devolver sin fotos cuando el caso no las requiere */ `<button class="btn secondary" onclick="orlDevolverSinFotos(${c.id}, '${esc(c.vehiculo || c.siniestro_numero).replace(/'/g, '&#39;')}')">↩ Devolver expediente a Roberto</button>`}
       </div>`))}
   ${seccionInicio('revisar', '1. Revisar unidades nuevas', 'Ya las recibió Alejandra. Empieza por la que lleva más tiempo esperando.', d.revisar,
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.fecha_hora_disponible_revision)}
@@ -2378,31 +2394,6 @@ async function orlCapturaCerrar(){
 }
 function orlPedirDesarme(id){ return orlCambioRevision(id, 'requiere_desarme', 'Marcada para desarme. Avísale a Beto.'); }
 function orlEmpezarRevision(id){ return orlCambioRevision(id, 'en_revision', 'Quedó como empezada.'); }
-// 4-dic-2026. Orlando: "cuando se tiene que devolver un expediente, y no es forzosamente requerido evidencia en fotos,
-// que se me habilite el sólo devolver expediente a Roberto y pueda estar fuera de mi tablero". Pide motivo y nota.
-function orlDevolverSinFotos(id, nombre){
-  const motivos = ['Solo piden justificación por escrito', 'La aseguradora pide regresar el expediente', 'Otro'];
-  showModal(`<h3 style="margin-top:0;">↩ Devolver expediente a Roberto</h3>
-    <p class="subtle" style="margin-top:0;">${esc(nombre)} · Solo para casos que <b>no</b> llevan fotos. Si las lleva, súbelas primero.</p>
-    <div class="field"><label>¿Por qué no lleva fotos?</label>${motivos.map(m => `<label style="display:flex;align-items:center;gap:8px;font-size:16px;margin:6px 0;"><input type="radio" name="dsf_mot" value="${esc(m)}" style="width:22px;height:22px;"> ${esc(m)}</label>`).join('')}</div>
-    <div class="field"><label>¿Qué hiciste? (le llega a Roberto)</label><textarea id="dsf_nota" rows="3" placeholder="Respondí el correo de Mapfre explicando que la caja de dirección tiene fuga…"></textarea></div>
-    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="orlGuardarDevolver(${id})">Devolver</button></div>`);
-}
-async function orlGuardarDevolver(id){
-  const sel = document.querySelector('input[name="dsf_mot"]:checked');
-  try{
-    await api('POST', '/api/complementos/' + id + '/devolver-sin-fotos', { motivo: sel ? sel.value : '', nota: document.getElementById('dsf_nota').value });
-    closeModal(); toast('Listo: se lo devolviste a Roberto.', 'success'); render();
-  }catch(e){}
-}
-async function robRegresadoAseguradora(id){
-  try{ await api('POST', '/api/complementos/' + id + '/regresado-aseguradora', {}); toast('Listo.', 'success'); render(); }catch(e){}
-}
-async function robSiLlevaFotos(id){
-  const nota = prompt('¿Qué fotos faltan? (le llega a Orlando, con 12 h)');
-  if(nota === null) return;
-  try{ await api('POST', '/api/complementos/' + id + '/reincidencia', { nota: nota ? 'Sí lleva fotos: ' + nota : 'Sí lleva fotos' }); toast('Se lo regresaste a Orlando con 12 h.', 'success'); render(); }catch(e){}
-}
 async function orlComplementoEnviado(id, esReautorizacion){
   try{
     await api('PATCH', '/api/complementos/' + id, { estado:'enviado' });
@@ -2449,13 +2440,6 @@ async function viewInicioRoberto(){
   </div>
   ${seccionPagosPorConfirmar(d.pagos_por_confirmar || [])}
   ${seccionEntradasHoy(entradas)}
-  ${/* 4-dic-2026 */ seccionInicio('devueltos', '↩ Expedientes devueltos por Orlando (sin fotos)', 'Orlando dice que este caso no lleva fotos. Revisa su nota y regrésalo a la aseguradora.', d.devueltos || [],
-    c => cajaInicio(`${encabezadoUnidad(c.id, c.vehiculo, c.numero, sub(c), c.devuelto_en)}
-      <div style="margin-bottom:6px;"><b>Piezas:</b> ${esc(c.pieza_operacion || '')}</div>
-      <div style="margin-bottom:6px;"><span class="badge azul" style="white-space:normal;">${esc(c.devuelto_motivo || '')}</span></div>
-      <div style="margin-bottom:10px;">📝 ${esc(c.devuelto_nota || '')}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn" onclick="robRegresadoAseguradora(${c.complemento_id})">✅ Ya lo regresé a la aseguradora</button>
-      <button class="btn secondary" onclick="robSiLlevaFotos(${c.complemento_id})">🔁 Sí lleva fotos: regresárselo a Orlando</button></div>`))}
   ${seccionInicio('reaut', '🚨 Reautorizaciones por vencer', 'Orlando tiene poco tiempo (o ya se le pasó) para mandar las fotos editadas.', d.reautorizaciones,
     c => cajaInicio(`${encabezadoUnidad(c.id, c.vehiculo, c.numero, sub(c))}
       <div style="margin-bottom:8px;"><b>Piezas:</b> ${esc(c.pieza_operacion || '')}</div>
@@ -2574,8 +2558,20 @@ async function robDecisionComplemento(id, decision){
 }
 
 /* ===================== VISTA: INICIO ===================== */
+// 4-dic-2026 (Pits Boca): Carolina hace lo que en Servicio Cristian hacen Orlando (revisar daños), Beto (patio) y Daniela
+// (refacciones). En lugar del inicio de Roberto, su inicio le deja escoger cuál de esas pantallas ver, con botones arriba.
+// El servidor de cada taller pone aquí quién tiene qué pantallas (server/marcaTaller.js); en Servicio Cristian es null.
+const PANTALLAS_JEFE = null;
+const PANTALLA_INFO = { revision:['🔍 Revisión', () => viewInicioOrlando()], patio:['🛠 Patio', () => viewInicioBeto()], refacciones:['📦 Refacciones', () => viewInicioDaniela()] };
+async function viewInicioVarias(lista){
+  if(!lista.includes(state.pantallaInicio)) state.pantallaInicio = lista[0];
+  const botones = lista.map(k => `<button class="btn ${state.pantallaInicio === k ? '' : 'secondary'}" style="flex:1;" onclick="state.pantallaInicio='${k}';render();">${PANTALLA_INFO[k][0]}</button>`).join('');
+  return `<div style="display:flex;gap:6px;margin-bottom:10px;">${botones}</div>` + await PANTALLA_INFO[state.pantallaInicio][1]();
+}
 async function viewInicio(){
   if(currentUser && currentUser.rol === 'tecnico') return viewInicioTecnico();
+  const misPantallas = PANTALLAS_JEFE && currentUser && PANTALLAS_JEFE[currentUser.email];
+  if(misPantallas && !state.resumenCompleto) return viewInicioVarias(misPantallas);
   if(currentUser && currentUser.rol === 'beto') return viewInicioBeto();
   if(currentUser && currentUser.rol === 'atencion_cliente') return viewInicioAlejandra();
   if(currentUser && currentUser.rol === 'operativo') return viewInicioDaniela();

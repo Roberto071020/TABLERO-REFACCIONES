@@ -17,6 +17,7 @@ const TALLERES = {
     personas: null,          // nombres tal cual
     ccGnp: 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, roveytia@hotmail.com',
     rolesCargaMasiva: ['operativo','admin'],
+    rolesArmadoExtra: [],
     esSC: true
   },
   // 2-dic-2026. Roberto: "De GNP solo reciben los terceros" (en el sistema se registran como GNP).
@@ -40,6 +41,11 @@ const TALLERES = {
     // 3-dic-2026: Carolina sube el reporte de Inpart de Pits Boca ("Pits Boca tiene de momento su propio acceso a
     // Inpart de GNP"), como Daniela en Servicio Cristian. La recepción de piezas ya la puede hacer con su rol.
     rolesCargaMasiva: ['operativo','admin','jefe'],
+    // 4-dic-2026. Roberto: "tú [Carolina] revisas los daños y tomas las fotos ... y Melany arma el expediente y me lo
+    // manda para valuar". Melany (atencion_cliente) puede capturar, completar carpeta y enviar a Roberto.
+    rolesArmadoExtra: ['atencion_cliente'],
+    // 4-dic-2026: el inicio de Carolina con sus tres pantallas (revisar daños, patio y refacciones).
+    pantallasJefe: { 'carolina.sanchez': ['revision', 'patio', 'refacciones'] },
     esSC: false
   }
 };
