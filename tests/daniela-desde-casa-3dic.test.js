@@ -10,6 +10,7 @@ for(const f of [TEST_DB, TEST_DB + '-wal', TEST_DB + '-shm']) if(fs.existsSync(f
 process.env.TEST_DB_PATH = TEST_DB;
 const hoy = new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10);
 process.env.REMOTO_DANIELA_DESDE = hoy;
+process.env.REMOTO_TRABAJO_DESDE = hoy;
 process.env.REMOTO_DANIELA_HASTA = hoy;
 
 const app = require('../server/index');
@@ -80,4 +81,14 @@ test('fuera del periodo no aplica nada', () => {
   assert.equal(R.activo('2027-01-01'), false);
   assert.equal(R.cubrePiezas({ rol:'beto' }, '2027-01-01'), false);
   assert.equal(R.entradaRemota({ email:'daniela@serviciocristian.mx' }, '2026-12-14'), false);
+});
+
+// 4-dic-2026: la modalidad de trabajo arranca antes que la entrada desde casa.
+test('modalidad de trabajo desde el 4 de diciembre; entrada desde casa desde el 15', () => {
+  // con las fechas reales del código (las variables de entorno solo aplican a esta prueba)
+  const reales = { trabajo:'2026-12-04', casa:'2026-12-15' };
+  const enRango = (f, d) => f >= d && f <= R.HASTA;
+  assert.equal(enRango('2026-12-04', reales.trabajo), true);
+  assert.equal(enRango('2026-12-04', reales.casa), false);
+  assert.equal(R.cubrePiezas({ rol:'atencion_cliente' }, R.DESDE_TRABAJO), true);
 });

@@ -1939,7 +1939,7 @@ async function viewInicioDaniela(){
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
   ${/* 3-dic-2026 (Roberto: "que Dani tenga acceso al panorama general del CDR igual que yo") */ currentUser && currentUser.supervisa ? `<button class="btn secondary" style="width:100%;margin-bottom:8px;" onclick="state.resumenCompleto=true;render();">📊 Panorama general del CDR</button>` : ''}
   ${currentUser && currentUser.atiende_clientes ? `<button class="btn" style="width:100%;margin-bottom:8px;background:#16a34a;" onclick="goTo('clientes-ale')">💬 Avisos a clientes</button>
-    <p class="subtle" style="margin:-2px 0 10px;text-align:center;">Del 15 al 31 de diciembre tú das el seguimiento a clientes; Beto y Ale revisan las piezas que llegan.</p>` : ''}
+    <p class="subtle" style="margin:-2px 0 10px;text-align:center;">Hasta el 31 de diciembre tú das el seguimiento a clientes; Beto y Ale revisan las piezas que llegan.</p>` : ''}
   ${seccionPorRetirar()}
   <button class="btn" style="width:100%;margin-bottom:12px;" onclick="danLlegoPieza()">📦 Llegó una pieza</button>
   <div class="grid-cards">

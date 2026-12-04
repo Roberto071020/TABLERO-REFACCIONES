@@ -10,18 +10,22 @@
 //   3) A Daniela le llegan los avisos de clientes de Alejandra (unidad lista, agendar reingreso) y tiene el botón
 //      "Avisos a clientes" en su inicio.
 // El 1 de enero todo vuelve solo a la normalidad. Para mover las fechas basta cambiar DESDE/HASTA.
+// 4-dic-2026 (Roberto: "empezamos con la nueva modalidad de trabajo desde hoy para que se vayan acostumbrando estando Dani
+// aquí todavía, lo único que sí podemos dejar pendiente hasta ese día es el reporte de la entrada de Dani sin estar aquí"):
+// los puntos 2 y 3 arrancan el 4 de diciembre (DESDE_TRABAJO); la entrada desde casa (punto 1) sigue desde el 15.
+const DESDE_TRABAJO = process.env.REMOTO_TRABAJO_DESDE || '2026-12-04';
 const DESDE = process.env.REMOTO_DANIELA_DESDE || '2026-12-15';
 const HASTA = process.env.REMOTO_DANIELA_HASTA || '2026-12-31';
 const EMAIL = 'daniela@serviciocristian.mx';
 const CUBREN_PIEZAS = ['beto', 'atencion_cliente'];
 
 function hoyMX(){ return new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10); }
-function activo(fecha = hoyMX()){
-  try{ if(!require('./taller').esSC) return false; }catch(e){ return false; }
-  return fecha >= DESDE && fecha <= HASTA;
-}
+const esSC = () => { try{ return !!require('./taller').esSC; }catch(e){ return false; } };
+// Modalidad de trabajo (Beto/Ale revisan piezas, Dani atiende clientes): del 4 al 31 de diciembre.
+function activo(fecha = hoyMX()){ return esSC() && fecha >= DESDE_TRABAJO && fecha <= HASTA; }
 const esDaniela = u => !!u && String(u.email || '').toLowerCase() === EMAIL;
-function entradaRemota(u, fecha){ return activo(fecha) && esDaniela(u); }
+// Entrada de Dani desde casa: del 15 al 31 de diciembre.
+function entradaRemota(u, fecha = hoyMX()){ return esSC() && fecha >= DESDE && fecha <= HASTA && esDaniela(u); }
 function cubrePiezas(u, fecha){ return activo(fecha) && !!u && CUBREN_PIEZAS.includes(u.rol_base || u.rol); }
 function atiendeClientes(u, fecha){ return activo(fecha) && esDaniela(u); }
 // Lo que el tablero necesita saber en pantalla (se agrega a /api/auth/me).
@@ -29,4 +33,4 @@ function banderas(u){
   if(!activo()) return {};
   return { entrada_remota: entradaRemota(u), cubre_piezas: cubrePiezas(u), atiende_clientes: atiendeClientes(u), remoto_hasta: HASTA };
 }
-module.exports = { DESDE, HASTA, EMAIL, activo, entradaRemota, cubrePiezas, atiendeClientes, banderas };
+module.exports = { DESDE, DESDE_TRABAJO, HASTA, EMAIL, activo, entradaRemota, cubrePiezas, atiendeClientes, banderas };
