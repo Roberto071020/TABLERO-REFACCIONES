@@ -1051,6 +1051,11 @@ if(!tieneColumna('complementos', 'reincidencia')){
 for(const [col, tipo] of [['con_daniela','INTEGER NOT NULL DEFAULT 0'], ['con_daniela_nota','TEXT'], ['con_daniela_desde','TEXT'], ['horas_al_pausar','REAL']]){
   if(!tieneColumna('complementos', col)) db.exec(`ALTER TABLE complementos ADD COLUMN ${col} ${tipo};`);
 }
+// 4-dic-2026 (Orlando, aprobado por Roberto): "cuando se tiene que devolver un expediente, y no es forzosamente
+// requerido evidencia en fotos, que se me habilite el sólo devolver expediente a Roberto". Ver routes/complementos.js.
+for(const [col, tipo] of [['devuelto_sin_fotos','INTEGER NOT NULL DEFAULT 0'], ['devuelto_motivo','TEXT'], ['devuelto_nota','TEXT'], ['devuelto_en','TEXT'], ['regresado_aseguradora_en','TEXT']]){
+  if(!tieneColumna('complementos', col)) db.exec(`ALTER TABLE complementos ADD COLUMN ${col} ${tipo};`);
+}
 
 // MODIFICACIONES DE TABLERO ALEJANDRA (28-ago-2026): tipo de reparación lo captura Orlando durante su
 // revisión técnica (no Alejandra en el alta), con 6 valores fijos del taller.

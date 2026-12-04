@@ -234,7 +234,14 @@ fuenteBeto.porUsuario = true;
 // 24-nov-2026: avisos del apartado de Particulares (ver server/particulares.js).
 const conParticulares = (fuente, quien) => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(require('./particulares').pendientesPush(db, quien)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
 // 3-dic-2026 (Roberto: "solo yo confirmaría"): los pagos por confirmar le llegan solo al admin, no al jefe.
-function fuenteAdmin(db){ let l = pendientesRoberto(db); try{ l = l.concat(require('./particulares').pushRoberto(db)); }catch(e){} return l; }
+function fuenteAdmin(db){
+  let l = pendientesRoberto(db); try{ l = l.concat(require('./particulares').pushRoberto(db)); }catch(e){}
+  // 4-dic-2026: expediente que Orlando devolvió sin fotos.
+  try{ db.prepare(`SELECT c.id, c.pieza_operacion, c.devuelto_motivo, c.devuelto_nota, c.devuelto_en, s.vehiculo, s.numero FROM complementos c JOIN siniestros s ON s.id=c.siniestro_id
+      WHERE c.tipo='no_autorizado_inicial' AND c.devuelto_sin_fotos=1 AND c.regresado_aseguradora_en IS NULL AND c.decision='pendiente' AND s.archivado=0`).all()
+    .forEach(c => l.push({ clave:`devsf-${c.id}-${c.devuelto_en}`, titulo:'↩ Orlando te devolvió un expediente (sin fotos)', cuerpo:`${c.vehiculo || c.numero}: ${c.devuelto_motivo}. ${c.devuelto_nota}` })); }catch(e){}
+  return l;
+}
 // 3-dic-2026: Daniela desde casa (15-31 dic, server/periodoRemoto.js): Beto y Alejandra reciben "piezas entregadas por
 // el proveedor" (ellos las revisan) y Daniela los avisos de clientes de Alejandra (unidad lista, agendar reingreso).
 const conPeriodoRemoto = (fuente, extra) => { const f = (db, u) => { let l = fuente(db, u); try{ if(require('./periodoRemoto').activo()) l = l.concat(extra(db, u)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };

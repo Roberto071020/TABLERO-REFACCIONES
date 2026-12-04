@@ -95,6 +95,11 @@ router.patch('/:id', requireAuth, requireRole(...ROLES_EDICION), (req, res)=>{
   campos.forEach(c=>{ if(req.body[c] !== undefined) nuevo[c] = req.body[c]; });
   if(nuevo.decision && !DECISIONES.includes(nuevo.decision)) return res.status(400).json({ error:'Decisión inválida.' });
   if(nuevo.estado && !ESTADOS.includes(nuevo.estado)) return res.status(400).json({ error:'Estado inválido.' });
+  // 4-dic-2026 (Roberto: "en todos los demás casos que sí deba llevar foto necesito que existan"): una reautorización
+  // solo se marca enviada si ya tiene fotos editadas. Sin fotos, el camino es "Devolver expediente a Roberto".
+  if(anterior.tipo === 'no_autorizado_inicial' && nuevo.estado === 'enviado' && anterior.estado !== 'enviado' && fotosReautorizacion(anterior) === 0){
+    return res.status(400).json({ error:'Faltan las fotos editadas. Súbelas primero o, si este caso no lleva fotos, usa "Devolver expediente a Roberto".' });
+  }
   // Alerta del documento (tabla 4/15): "daño trabajado sin autorización" — no se puede marcar incorporado
   // a OT si la decisión sigue pendiente o fue rechazada.
   if(nuevo.estado === 'incorporado_a_ot' && nuevo.decision !== 'autorizado' && nuevo.decision !== 'parcial'){
@@ -131,7 +136,8 @@ router.post('/:id/reincidencia', requireAuth, requireRoleDueno('admin','jefe'), 
   const limite = new Date(Date.now() + HORAS_PLAZO_REINCIDENCIA*3600*1000).toISOString();
   const nota = req.body && req.body.nota ? String(req.body.nota).trim() : '';
   const causa = nota ? `${anterior.causa || ''}${anterior.causa ? ' · ' : ''}${nota}` : anterior.causa;
-  db.prepare(`UPDATE complementos SET estado='documentando', reincidencia=1, fecha_limite=?, causa=?, actualizado_en=datetime('now') WHERE id=?`)
+  // 4-dic-2026: si Orlando lo había devuelto sin fotos y sí llevaba, al reactivarlo se le quita esa marca.
+  db.prepare(`UPDATE complementos SET estado='documentando', reincidencia=1, fecha_limite=?, causa=?, devuelto_sin_fotos=0, regresado_aseguradora_en=NULL, actualizado_en=datetime('now') WHERE id=?`)
     .run(limite, causa, anterior.id);
   const nuevo = db.prepare('SELECT * FROM complementos WHERE id = ?').get(anterior.id);
   auditarCambios(db, { entidad_tipo:'complemento', entidad_id:anterior.id, anterior, nuevo, usuario:req.session.user });
@@ -141,6 +147,38 @@ router.post('/:id/reincidencia', requireAuth, requireRoleDueno('admin','jefe'), 
       `REINCIDENCIA: la reautorización de ${anterior.pieza_operacion} sigue sin resolverse. Plazo de ${HORAS_PLAZO_REINCIDENCIA}h, antes de ${limite.slice(0,16).replace('T',' ')}.${nota ? ' ' + nota : ''}`,
       limite.slice(0,10), req.session.user.id);
   res.json(marcarVencido(db.prepare(`SELECT c.*, u.nombre as autor_nombre FROM complementos c LEFT JOIN usuarios u ON u.id=c.autor_id WHERE c.id=?`).get(anterior.id)));
+});
+
+function fotosReautorizacion(c){
+  return db.prepare(`SELECT COUNT(*) n FROM archivos WHERE entidad_tipo='siniestro' AND entidad_id=? AND tipo='foto' AND etapa='reautorizacion' AND eliminado=0 AND creado_en >= ?`)
+    .get(c.siniestro_id, String(c.creado_en)).n;
+}
+// 4-dic-2026. Orlando: "cuando se tiene que devolver un expediente, y no es forzosamente requerido evidencia en fotos,
+// que se me habilite el sólo devolver expediente a Roberto y pueda estar fuera de mi tablero". Roberto: "así está bien".
+// Pide motivo y nota (queda constancia); sale del tablero de Orlando y le llega a Roberto ("Expedientes devueltos por
+// Orlando") hasta que marca "Ya lo regresé a la aseguradora". Si Roberto ve que sí llevaba fotos, usa "Reactivar"
+// (reincidencia, 12 h) y regresa a Orlando.
+const MOTIVOS_SIN_FOTOS = ['Solo piden justificación por escrito', 'La aseguradora pide regresar el expediente', 'Otro'];
+router.post('/:id/devolver-sin-fotos', requireAuth, requireRole('orlando','admin','jefe'), (req, res)=>{
+  const c = db.prepare('SELECT * FROM complementos WHERE id = ?').get(req.params.id);
+  if(!c) return res.status(404).json({ error:'Complemento no encontrado.' });
+  if(c.tipo !== 'no_autorizado_inicial' || c.decision !== 'pendiente' || !['detectado','documentando'].includes(c.estado)) return res.status(400).json({ error:'Solo aplica a reautorizaciones pendientes.' });
+  const motivo = String((req.body && req.body.motivo) || '').trim();
+  const nota = String((req.body && req.body.nota) || '').trim().slice(0, 500);
+  if(!MOTIVOS_SIN_FOTOS.includes(motivo)) return res.status(400).json({ error:'Elige por qué no lleva fotos.' });
+  if(!nota) return res.status(400).json({ error:'Escribe qué hiciste (por ejemplo, qué le respondiste a la aseguradora).' });
+  db.prepare(`UPDATE complementos SET estado='enviado', devuelto_sin_fotos=1, devuelto_motivo=?, devuelto_nota=?, devuelto_en=?, regresado_aseguradora_en=NULL, con_daniela=0, actualizado_en=datetime('now') WHERE id=?`)
+    .run(motivo, nota, new Date().toISOString(), c.id);
+  registrarAuditoria(db, { entidad_tipo:'complemento', entidad_id:c.id, accion:'devuelto_sin_fotos', campo:'estado', valor_anterior:c.estado, valor_nuevo:`${motivo}: ${nota}`, usuario:req.session.user });
+  res.json(db.prepare('SELECT * FROM complementos WHERE id = ?').get(c.id));
+});
+router.post('/:id/regresado-aseguradora', requireAuth, requireRoleDueno('admin','jefe'), (req, res)=>{
+  const c = db.prepare('SELECT * FROM complementos WHERE id = ?').get(req.params.id);
+  if(!c) return res.status(404).json({ error:'Complemento no encontrado.' });
+  if(!c.devuelto_sin_fotos) return res.status(400).json({ error:'Este expediente no fue devuelto por Orlando.' });
+  db.prepare(`UPDATE complementos SET regresado_aseguradora_en=?, actualizado_en=datetime('now') WHERE id=?`).run(new Date().toISOString(), c.id);
+  registrarAuditoria(db, { entidad_tipo:'complemento', entidad_id:c.id, accion:'regresado_aseguradora', campo:'regresado_aseguradora_en', valor_nuevo:'sí', usuario:req.session.user });
+  res.json(db.prepare('SELECT * FROM complementos WHERE id = ?').get(c.id));
 });
 
 // 13-nov-2026 (Orlando, aprobado por Roberto): la reautorización depende de Daniela (p. ej. confirmar algo con el

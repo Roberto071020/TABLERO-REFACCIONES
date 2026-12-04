@@ -39,6 +39,12 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
     .filter(c => c.horas_restantes !== null && c.horas_restantes <= HORAS_ALERTA_REAUTORIZACION)
     .sort((a, b) => a.horas_restantes - b.horas_restantes);
 
+  // 4-dic-2026: reautorizaciones que Orlando devolvió sin fotos (ver routes/complementos.js, devolver-sin-fotos).
+  const devueltos = db.prepare(`SELECT c.id AS complemento_id, c.pieza_operacion, c.causa, c.devuelto_motivo, c.devuelto_nota, c.devuelto_en, ${base}
+    FROM complementos c JOIN siniestros s ON s.id = c.siniestro_id
+    WHERE c.tipo='no_autorizado_inicial' AND c.devuelto_sin_fotos = 1 AND c.regresado_aseguradora_en IS NULL AND c.decision = 'pendiente' AND s.archivado = 0
+    ORDER BY c.devuelto_en ASC`).all();
+
   const porValuar = db.prepare(`SELECT ${base}, s.pt_evidente, s.expediente_listo_fecha, s.actualizado_en FROM siniestros s
     WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND s.estado_expediente = 'listo_para_valuacion' AND NOT ${VO.SQL}
       AND (s.valuacion_fecha_envio IS NULL OR s.valuacion_fecha_envio = '')
@@ -129,7 +135,7 @@ function calcularInicioRoberto(db, { alertas: conAlertas = true } = {}){
   // 3-dic-2026: cobros de Particulares que Roberto todavía no confirma (ver server/particulares.js).
   let pagos = [];
   try{ pagos = require('./particulares').pagosPorConfirmar(db); }catch(e){}
-  return { hoy, numeros, pagos_por_confirmar: pagos, reautorizaciones, pt_ce: ptCe, por_valuar: porValuar, esperando, por_arrancar: porArrancar, complementos, alertas,
+  return { hoy, numeros, pagos_por_confirmar: pagos, devueltos, reautorizaciones, pt_ce: ptCe, por_valuar: porValuar, esperando, por_arrancar: porArrancar, complementos, alertas,
     limite_complemento: LIMITE_COMPLEMENTO };
 }
 
