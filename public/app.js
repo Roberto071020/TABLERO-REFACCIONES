@@ -2165,8 +2165,9 @@ async function viewInicioOrlando(){
       <button class="btn" onclick="enviarExpedienteCompleto(${x.siniestro_id})">🚀 Enviar expediente completo</button>`))}
   ${seccionInicio('revisadas', 'Mis revisiones recientes', 'Si cambió el tipo de reparación, corrígelo aquí (últimos 15 días).', d.revisadas || [],
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.revision_tecnica_terminada_en)}
-      <div style="margin-bottom:10px;"><span class="badge ${x.tipo_reparacion ? 'azul' : 'rojo'}">${esc(TIPO_REP[x.tipo_reparacion] || 'Sin tipo de reparación')}</span>${x.pt_evidente ? ' <span class="badge rojo">💥 PT evidente</span>' : ''}</div>
+      <div style="margin-bottom:10px;"><span class="badge ${x.tipo_reparacion ? 'azul' : 'rojo'}">${esc(TIPO_REP[x.tipo_reparacion] || 'Sin tipo de reparación')}</span>${x.pt_evidente ? ' <span class="badge rojo">💥 PT evidente</span>' : ''}${x.valua_al_ingreso_en && !x.enviado_propietario ? ' <span class="badge gris">⏸ Se valúa a su ingreso</span>' : ''}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${x.valua_al_ingreso_en && !x.enviado_propietario ? `<button class="btn small" onclick="orlEnviarDespues(${x.siniestro_id})">📤 Enviar a Roberto</button>` : ''}
         <button class="btn small secondary" onclick="orlElegirTipo(${x.siniestro_id}, '${esc(x.vehiculo || x.siniestro_numero)}', false)">✏️ Cambiar tipo de reparación</button>
         <button class="btn small ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
       </div>`), { cerrada: true })}
@@ -2324,6 +2325,8 @@ async function orlCaptura(id){
   const aseg = String(s.aseguradora || '').trim().toUpperCase();
   const esAna = aseg === 'ANA';
   const valuaYo = aseg === 'ZURICH' || (esAna && s.sistema_valuacion !== 'ACG');
+  // 5-dic-2026 (Orlando): exprés/autosurtido -> paso 3 con opción "Se valúa a su ingreso".
+  const expAuto = !esAna && !valuaYo && ['EXPRES', 'AUTO_SURTIDO'].includes(s.tipo_reparacion);
   const hecho = { excel: !!s.excel_capturado, fotos: !!s.fotos_completas, enviar: !!s.valuacion_fecha_envio || !!s.enviado_propietario };
   const pasos = esAna ? [ORL_PASOS[0], ORL_PASOS[1], ['enviar', s.sistema_valuacion === 'ACG' ? 'Enviada a Roberto (ACG)' : s.valuacion_fecha_envio ? 'Valué y envié (BDEO)' : 'BDEO: la valúo yo · ACG: va a Roberto']]
     : valuaYo ? [ORL_PASOS[0], ORL_PASOS[1], ['enviar', 'Valué y envié a la aseguradora']] : ORL_PASOS;
@@ -2334,7 +2337,7 @@ async function orlCaptura(id){
       ${pasos.map(([k, t], i) => hecho[k]
         ? `<div style="padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-weight:600;">✔ ${i + 1}. ${t}</div>`
         : siguiente && siguiente[0] === k
-          ? `<button class="btn" style="text-align:left;padding:12px;" onclick="${esAna && k === 'enviar' ? `orlAnaSistema(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : valuaYo && k === 'enviar' ? `orlValueEnvie(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}', '${esc(s.aseguradora || '')}')` : `orlCapturaPaso(${id}, '${k}')`}">${i + 1}. ${t}</button>`
+          ? `<button class="btn" style="text-align:left;padding:12px;" onclick="${expAuto && k === 'enviar' ? `orlTipoEnvio(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : esAna && k === 'enviar' ? `orlAnaSistema(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : valuaYo && k === 'enviar' ? `orlValueEnvie(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}', '${esc(s.aseguradora || '')}')` : `orlCapturaPaso(${id}, '${k}')`}">${i + 1}. ${t}</button>`
           : `<div style="padding:10px 12px;border-radius:10px;border:1px dashed var(--border);color:var(--gris-500);">${i + 1}. ${t}</div>`).join('')}
     </div>
     ${!siguiente ? (valuaYo && s.valuacion_fecha_envio ? '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> ya está en "Esperando a la aseguradora".</p>' : '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> a Roberto ya le llegó para valuar.</p>') : ''}
@@ -2377,6 +2380,26 @@ async function orlGuardarValuacion(id, ana){
     toast('Registrada. Ahora está en "Esperando a la aseguradora".', 'success');
     orlCaptura(id);
   }catch(e){}
+}
+// 5-dic-2026 (Orlando): en exprés/autosurtido el paso 3 tiene dos opciones.
+function orlTipoEnvio(id, nombre){
+  showModal(`<h3 style="margin-top:0;">Paso 3: ¿se envía a valuar?</h3>
+    <p class="subtle" style="margin-top:0;">${esc(nombre)} · Exprés / autosurtido</p>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="btn" style="text-align:left;padding:12px;" onclick="orlValuaAlIngreso(${id}, true)">⏸ Se valúa a su ingreso (no se envía)</button>
+      <button class="btn secondary" style="text-align:left;padding:12px;" onclick="orlCapturaPaso(${id}, 'enviar')">📤 Enviar a Roberto<br><span class="subtle" style="font-weight:400;">Posible daño menor al deducible, o hay que asegurar el pago del deducible</span></button>
+    </div>
+    <div class="modal-actions"><button class="btn secondary" onclick="orlCaptura(${id})">← Atrás</button></div>`);
+}
+async function orlValuaAlIngreso(id, valor){
+  try{
+    await api('POST', `/api/siniestros/${id}/valua-al-ingreso`, { valor });
+    if(valor){ closeModal(); toast('Listo: sale de tu lista y se detiene el reloj.', 'success'); render(); }
+  }catch(e){}
+}
+async function orlEnviarDespues(id){
+  if(!confirm('¿Enviar esta unidad a Roberto para valuar?')) return;
+  try{ await orlValuaAlIngreso(id, false); await orlCapturaPaso(id, 'enviar'); toast('Enviada a Roberto.', 'success'); closeModal(); render(); }catch(e){}
 }
 async function orlCapturaPaso(id, paso){
   const hoy = hoyLocalISO();

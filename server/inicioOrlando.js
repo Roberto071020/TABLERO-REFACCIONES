@@ -57,13 +57,16 @@ function calcularInicioOrlando(db){
       -- esos se valúan al ingreso de la unidad a reparar" -> autosurtido sin reingreso no va a captura.
       AND NOT (COALESCE(s.tipo_reparacion,'') = 'AUTO_SURTIDO' AND COALESCE(s.autosurtido_reingreso_en,'') = '')
       AND COALESCE(s.pt_evidente, 0) = 0 -- 28-nov-2026: PT evidente no pasa por captura
+      -- 5-dic-2026 (Orlando): "cuando tengo una unidad con tipo de reparación EXPRESS O AUTOSURTIDO, me permita realizar
+      -- el paso 1 y 2, y de algún modo detener el contador ... ya que ese tipo de reparaciones se valúan a su ingreso".
+      AND COALESCE(s.valua_al_ingreso_en, '') = ''
       AND ${SIN_AVANZAR}
     ORDER BY s.revision_tecnica_terminada_en ASC`).all()
     .map(s => ({ ...s, paso: !s.excel_capturado ? 'excel' : !s.fotos_completas ? 'fotos' : 'enviar' }));
 
   // 13-nov-2026 (Orlando): "que me permita editar los expedientes ya que estén revisados por si cambia de tipo de
   // reparación" -> sus revisiones de los últimos 15 días que todavía no se entregan.
-  const revisadas = db.prepare(`SELECT ${base}, s.tipo_reparacion, s.pt_evidente, s.revision_tecnica_terminada_en
+  const revisadas = db.prepare(`SELECT ${base}, s.tipo_reparacion, s.pt_evidente, s.revision_tecnica_terminada_en, s.valua_al_ingreso_en, s.enviado_propietario
     FROM siniestros s
     WHERE s.archivado = 0 AND s.estatus_general != 'Cerrado' AND s.estado_revision_tecnica = 'revision_terminada'
       AND s.revision_tecnica_terminada_en >= datetime('now','-15 days')

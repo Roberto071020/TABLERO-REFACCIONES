@@ -1606,6 +1606,9 @@ require('./ptEvidente').asegurarColumnas(db);
 // 30-nov-2026: aviso al cliente por fallas ajenas al siniestro (ver server/hallazgosCliente.js).
 require('./hallazgosCliente').asegurarTabla(db);
 
+// 5-dic-2026 (Orlando, aprobado por Roberto): exprés/autosurtido que "se valúan a su ingreso" -> no se envían a valuar.
+if(!tieneColumna('siniestros', 'valua_al_ingreso_en')) db.exec(`ALTER TABLE siniestros ADD COLUMN valua_al_ingreso_en TEXT;`);
+
 // 3-dic-2026: Daniela como supervisora del CDR (ver server/supervisa.js).
 require('./supervisa').asegurarColumnas(db);
 

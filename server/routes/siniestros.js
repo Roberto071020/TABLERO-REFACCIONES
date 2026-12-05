@@ -603,6 +603,22 @@ router.patch('/:id', requireAuth, (req, res)=>{
 // Sección 8: "ya está todo autorizado pero seguimos esperando que Impart asigne proveedor" -- avisa a
 // Alejandra (para que informe al cliente que va en tiempo, aunque falte proveedor) y a Daniela (para
 // que lo tenga en su radar de seguimiento).
+// 5-dic-2026. Orlando: en EXPRÉS o AUTOSURTIDO, "detener el contador de tiempo si es que no envío el expediente ... ya que
+// ese tipo de reparaciones se valúan a su ingreso. Así mismo también tener la libertad de poder continuar con el proceso
+// de envío de expediente a valuar si es que existe algún tema de posible daño menor al deducible u obligar al cliente a
+// que pague su deducible". Roberto: "sí". valor=true lo saca de "Captura y envío"; valor=false lo regresa (para enviarlo).
+router.post('/:id/valua-al-ingreso', requireAuth, requireRole('orlando','vanessa','admin','jefe'), (req, res)=>{
+  const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
+  if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
+  const valor = !!(req.body && req.body.valor);
+  if(valor && !['EXPRES','AUTO_SURTIDO'].includes(s.tipo_reparacion)) return res.status(400).json({ error:'Solo aplica a reparaciones exprés o autosurtido.' });
+  if(valor && Number(s.enviado_propietario)) return res.status(400).json({ error:'Esta unidad ya se le envió a Roberto.' });
+  const nuevo = valor ? new Date().toISOString() : null;
+  db.prepare(`UPDATE siniestros SET valua_al_ingreso_en = ?, actualizado_en = datetime('now') WHERE id = ?`).run(nuevo, s.id);
+  registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id:s.id, accion: valor ? 'se_valua_al_ingreso' : 'enviar_a_valuar', campo:'valua_al_ingreso_en', valor_anterior:s.valua_al_ingreso_en, valor_nuevo:nuevo, usuario:req.session.user });
+  res.json(db.prepare('SELECT * FROM siniestros WHERE id = ?').get(s.id));
+});
+
 router.patch('/:id/avisar-proveedores-pendientes', requireAuth, requireRole('admin','jefe','orlando'), (req, res)=>{
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
