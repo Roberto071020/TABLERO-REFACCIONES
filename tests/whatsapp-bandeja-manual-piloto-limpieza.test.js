@@ -52,6 +52,7 @@ const fs = require('node:fs');
 const TEST_DB = path.join(__dirname, '..', 'data', 'test-whatsapp-bandeja-manual-piloto-limpieza.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
+process.env.TEST_HORARIO_HABIL = '1'; // 5-dic-2026: resultados iguales a cualquier hora (ver horarioForzadoEnPruebas).
 
 const app = require('../server/index');
 const db = require('../server/db');

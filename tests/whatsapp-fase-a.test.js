@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const TEST_DB = path.join(__dirname, '..', 'data', 'test-whatsapp-fase-a.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
+process.env.TEST_HORARIO_HABIL = '1'; // 5-dic-2026: resultados iguales a cualquier hora (ver horarioForzadoEnPruebas).
 
 const app = require('../server/index');
 const db = require('../server/db');
@@ -1076,11 +1077,13 @@ test('WA-55 (punto 2, séptima revisión): 5.7 (sin piezas, fuera del taller) y 
 test('WA-56 (punto 4, séptima revisión): compromiso de fecha de entrega GNP vencido bloquea por incidencia delicada; cumplir la entrega lo libera', async () => {
   const s = await crearSiniestro({ numero:'WA56', cliente_telefono: tel() });
   assert.equal(whatsappFaseA.tieneIncidenciaDelicadaActiva(db, s.id), false);
-  const ayer = dayjs.utc().subtract(1, 'day').format('YYYY-MM-DD');
+  // 5-dic-2026 (Roberto: "Hazlo", pruebas que no dependan de la hora): fechas en hora local de Veracruz, igual
+  // que el servidor; en UTC esta prueba fallaba todos los días entre 18:00 y 24:00 (UTC ya es "mañana").
+  const ayer = dayjs.utc().tz(TZ).subtract(1, 'day').format('YYYY-MM-DD');
   db.prepare(`UPDATE siniestros SET entrega_compromiso_gnp=1, fecha_entrega_prevista=? WHERE id=?`).run(ayer, s.id);
   assert.equal(whatsappFaseA.tieneIncidenciaDelicadaActiva(db, s.id), true, 'un compromiso de entrega ya vencido y sin entrega real debe bloquear');
 
-  const manana = dayjs.utc().add(1, 'day').format('YYYY-MM-DD');
+  const manana = dayjs.utc().tz(TZ).add(1, 'day').format('YYYY-MM-DD');
   db.prepare(`UPDATE siniestros SET fecha_entrega_prevista=? WHERE id=?`).run(manana, s.id);
   assert.equal(whatsappFaseA.tieneIncidenciaDelicadaActiva(db, s.id), false, 'un compromiso todavía no vencido no debe bloquear');
 

@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const TEST_DB = path.join(__dirname, '..', 'data', 'test-whatsapp-bandeja-manual.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
+process.env.TEST_HORARIO_HABIL = '1'; // 5-dic-2026: resultados iguales a cualquier hora (ver horarioForzadoEnPruebas).
 
 const app = require('../server/index');
 const db = require('../server/db');
@@ -366,6 +367,7 @@ test('WB-9: al listar, un mensaje fuera de horario se sigue mostrando accionable
   const originalUtc = dayjsLib.utc;
   const DOMINGO_FIJO = '2026-09-13T18:00:00Z'; // domingo -- HORARIO_HABIL[0] es null, cerrado todo el día.
   dayjsLib.utc = (...args) => args.length ? originalUtc(...args) : originalUtc(DOMINGO_FIJO);
+  delete process.env.TEST_HORARIO_HABIL; // esta prueba SÍ quiere el horario real (domingo = cerrado).
   try{
     const pendiente = await buscarEnPendientes('WB9', '5.1');
     assert.ok(pendiente, 'debe seguir apareciendo como pendiente aunque esté fuera de horario');
@@ -380,6 +382,7 @@ test('WB-9: al listar, un mensaje fuera de horario se sigue mostrando accionable
     assert.equal(envioDb.estado, 'pendiente', 'fuera de horario libera la reserva, no cancela el mensaje');
   } finally {
     dayjsLib.utc = originalUtc;
+    process.env.TEST_HORARIO_HABIL = '1';
   }
 });
 

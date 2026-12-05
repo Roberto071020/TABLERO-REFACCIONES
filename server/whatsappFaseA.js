@@ -103,6 +103,14 @@ function esHorarioHabil(dLocal){
   const minutos = dLocal.hour()*60 + dLocal.minute();
   return minutos >= cfg.ini*60 && minutos < cfg.fin*60;
 }
+// 5-dic-2026, Roberto: "Hazlo" -- que las pruebas de WhatsApp no dependan de la hora del día. Antes, las
+// pruebas automatizadas que reclaman/confirman un mensaje solo pasaban dentro del horario hábil (fuera de
+// él fallaban ~15). Las pruebas activan TEST_HORARIO_HABIL=1 para simular "taller abierto". Solo aplica
+// cuando además existe TEST_DB_PATH (base de pruebas): en producción (Render) nunca se cumple, así que los
+// avisos reales a clientes siguen respetando L-V 9-18 y Sáb 9-14.
+function horarioForzadoEnPruebas(){
+  return !!process.env.TEST_DB_PATH && process.env.TEST_HORARIO_HABIL === '1';
+}
 function siguienteMomentoHabil(dLocal){
   let cur = dLocal;
   for(let i=0;i<14;i++){
@@ -579,7 +587,7 @@ function validarAntesDeEnviar(db, eventoId){
     return { puedeEnviarse:false, motivo:'Existe una incidencia delicada activa sobre el expediente.' };
   }
   const local = dayjs.utc().tz(TZ);
-  if(!esHorarioHabil(local)){
+  if(!esHorarioHabil(local) && !horarioForzadoEnPruebas()){
     return { puedeEnviarse:false, motivo:'Fuera del horario permitido de envío (L-V 9-18, Sáb 9-14).' };
   }
   // La etapa/condición real vigente todavía corresponde a lo que este evento representa (no se envía algo
