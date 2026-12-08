@@ -11,7 +11,9 @@ const RADIO_M = 100;               // "a menos de unos 100 m" del taller
 const MARGEN_MAX_M = 50;           // tolerancia extra por la precisión del GPS (máximo)
 const PRECISION_MAX_M = 300;       // con una ubicación peor que esto no se puede saber si está en el taller
 const HORA_ENTRADA = process.env.HORA_ENTRADA || '09:00';
-const ROLES_EXENTOS = ['admin', 'jefe'];
+// 7-dic-2026: los roles que no registran entrada dependen del taller (server/taller.js). En Pits Boca Roberto: "necesito
+// que aquí todos registren su entrada menos yo" (Carolina y Juan José son 'jefe' y sí registran).
+const ROLES_EXENTOS = require('./taller').rolesExentosEntrada;
 const FOTO_MAX_BYTES = 1500000;
 
 const DIR_FOTOS = process.env.DATA_DIR ? path.join(process.env.DATA_DIR, 'uploads', 'asistencia')

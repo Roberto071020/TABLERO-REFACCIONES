@@ -18,6 +18,7 @@ const TALLERES = {
     ccGnp: 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, roveytia@hotmail.com',
     rolesCargaMasiva: ['operativo','admin'],
     rolesArmadoExtra: [],
+    rolesExentosEntrada: ['admin', 'jefe'],
     esSC: true
   },
   // 2-dic-2026. Roberto: "De GNP solo reciben los terceros" (en el sistema se registran como GNP).
@@ -46,6 +47,8 @@ const TALLERES = {
     rolesArmadoExtra: ['atencion_cliente'],
     // 4-dic-2026: el inicio de Carolina con sus tres pantallas (revisar daños, patio y refacciones).
     pantallasJefe: { 'carolina.sanchez': ['revision', 'patio', 'refacciones'] },
+    // 7-dic-2026. Roberto: "necesito que aquí todos registren su entrada menos yo".
+    rolesExentosEntrada: ['admin'],
     esSC: false
   }
 };

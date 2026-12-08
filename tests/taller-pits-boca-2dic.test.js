@@ -76,6 +76,13 @@ test('PB-6 (4-dic): Melany arma el expediente y lo envía; Carolina tiene sus tr
   assert.match(js, /const PANTALLAS_JEFE = \{"carolina.sanchez":\["revision","patio","refacciones"\]\};/);
 });
 
+test('PB-7 (7-dic): en Pits Boca todos registran entrada menos Roberto', () => {
+  const A = require('../server/asistencia');
+  assert.equal(A.requiereRegistro('jefe'), true, 'Carolina y Juan José registran');
+  assert.equal(A.requiereRegistro('atencion_cliente'), true);
+  assert.equal(A.requiereRegistro('admin'), false, 'Roberto no');
+});
+
 test('PB-3: el corte de las 3 junta en Carolina lo de Beto, Daniela y Orlando', () => {
   const { calcularCorteTarde } = require('../server/corteTarde');
   const d = calcularCorteTarde(db);
