@@ -187,6 +187,17 @@ function pendientesExtraBeto(db, usuario, ahora = new Date()){
       lista.push({ clave:`vence-${x.id}-${f}`, titulo: f === hoy ? '⏰ Se entrega hoy' : '⏰ Se entrega mañana', cuerpo:`${u(x)}: revisa que vaya a tiempo.` });
     }
   }
+  // 9-dic-2026. Roberto: "Hazlo" (que a Beto se le recuerde DIARIO lo que no tiene fecha de entrega o ya la venció,
+  // no solo una vez). Un resumen cada mañana (primer barrido del horario laboral) hasta que lo corrija.
+  const sinFecha = lista.filter(p => p.clave.startsWith('sinfecha-')), vencidas = lista.filter(p => p.clave.startsWith('vencida-'));
+  if(sinFecha.length || vencidas.length){
+    const nombres = l => l.map(p => p.cuerpo.split(':')[0].split(' · ')[0]).join(', ');
+    const partes = [];
+    if(sinFecha.length) partes.push(`Sin fecha (${sinFecha.length}): ${nombres(sinFecha)}`);
+    if(vencidas.length) partes.push(`Vencidas (${vencidas.length}): ${nombres(vencidas)}`);
+    const n = sinFecha.length + vencidas.length;
+    lista.push({ clave:`fechas-dia-${hoy}`, tag:'fechas-dia', titulo:`📅 ${n} unidad${n === 1 ? '' : 'es'} sin fecha de entrega o vencida${n === 1 ? '' : 's'}`, cuerpo: partes.join(' · ').slice(0, 400) });
+  }
   db.prepare(`SELECT id, numero, vehiculo, placas, COALESCE(reingreso_recibido_en, autosurtido_reingreso_en) AS en FROM siniestros
     WHERE archivado = 0 AND (estado_produccion IS NULL OR estado_produccion != 'terminado')
       AND replace(substr(COALESCE(reingreso_recibido_en, autosurtido_reingreso_en, ''),1,19),'T',' ') >= ${RECIENTE}`).all()
@@ -205,6 +216,26 @@ function pendientesExtraBeto(db, usuario, ahora = new Date()){
       .forEach(t => lista.push({ clave:`tarea-${t.id}`, titulo:'📌 Aviso para ti', cuerpo:`${t.vehiculo ? u(t) + ': ' : ''}${String(t.descripcion || '').replace(/^Beto:\s*/i, '').slice(0, 180)}` }));
   }
   return lista;
+}
+// 9-dic-2026. Roberto: "todo lo pendiente se le debe recordar diario a la persona responsable mediante el tablero".
+// Un aviso al día (el primer barrido del horario laboral, 9:00) con todas sus tareas abiertas, hasta que las marque
+// como hechas. La clave lleva la fecha, así que se repite cada día laboral.
+function recordatorioTareas(db, usuario, ahora = new Date()){
+  if(!usuario || !usuario.id) return null;
+  const hoy = diaMx(ahora);
+  const filas = db.prepare(`SELECT t.descripcion, t.fecha_limite, s.vehiculo, s.numero FROM tareas t LEFT JOIN siniestros s ON s.id = t.siniestro_id
+    WHERE t.responsable_id = ? AND t.estado IN ('pendiente','en_proceso') ORDER BY (t.fecha_limite IS NULL OR t.fecha_limite = ''), t.fecha_limite, t.creado_en`).all(usuario.id);
+  if(!filas.length) return null;
+  const vencidas = filas.filter(t => t.fecha_limite && String(t.fecha_limite).slice(0, 10) < hoy).length;
+  const n = filas.length;
+  const cuerpo = filas.slice(0, 4).map(t => `${t.vehiculo || t.numero ? (t.vehiculo || t.numero) + ': ' : ''}${String(t.descripcion || '').slice(0, 70)}`).join(' · ')
+    + (n > 4 ? ` · y ${n - 4} más` : '') + (vencidas ? ` (${vencidas} vencida${vencidas === 1 ? '' : 's'})` : '');
+  return { clave:`tareas-dia-${hoy}`, tag:'tareas-dia', titulo:`📌 Tienes ${n} pendiente${n === 1 ? '' : 's'}`, cuerpo };
+}
+function tareasNuevas(db, usuario){
+  return db.prepare(`SELECT t.id, t.descripcion, s.numero, s.vehiculo, s.placas FROM tareas t LEFT JOIN siniestros s ON s.id = t.siniestro_id
+    WHERE t.responsable_id = ? AND t.estado IN ('pendiente','en_proceso') AND t.creado_en >= ${RECIENTE}`).all(usuario.id)
+    .map(t => ({ clave:`tarea-${t.id}`, titulo:'📌 Aviso para ti', cuerpo:`${t.vehiculo ? unidad({ vehiculo:t.vehiculo, placas:t.placas, siniestro_numero:t.numero }) + ': ' : ''}${String(t.descripcion || '').slice(0, 180)}` }));
 }
 function pendientesRoberto(db){
   const { calcularInicioRoberto, LIMITE_COMPLEMENTO } = require('./inicioRoberto');
@@ -328,13 +359,20 @@ async function barrido(db, { enviar = enviarReal, ahora = new Date() } = {}){
       const ya = new Set(db.prepare('SELECT clave FROM push_avisados WHERE usuario_id = ?').all(u.id).map(r => r.clave));
       let todos;
       try{ todos = fuente.porUsuario ? fuente(db, u) : (porRol[u.rol] || (porRol[u.rol] = fuente(db))); }catch(e){ console.error('[push] pendientes de', u.rol, e && e.message); continue; }
+      try{ // 9-dic-2026: recordatorio diario + aviso al momento de cada pendiente nuevo que le asignan (a todos, no solo a Beto)
+        const rt = recordatorioTareas(db, u, ahora); if(rt) todos = todos.concat(rt);
+        const claves = new Set(todos.map(p => p.clave));
+        todos = todos.concat(tareasNuevas(db, u).filter(p => !claves.has(p.clave)));
+      }catch(e){ console.error('[push] tareas de', u.id, e && e.message); }
       const nuevos = todos.filter(p => !ya.has(p.clave));
       if(!nuevos.length) continue;
       // Se marcan antes de enviar: si el envío falla no se reintenta en cada barrido (lo sigue viendo en pantalla).
       marcarAvisados(db, u.id, nuevos.map(p => p.clave));
-      const avisos = nuevos.length > MAX_AVISOS_SUELTOS
-        ? [{ titulo:`📋 Tienes ${nuevos.length} pendientes nuevos`, cuerpo: nuevos.slice(0, 3).map(p => p.titulo.replace(/^\S+\s/, '')).join(', ') + '…', tag:'resumen' }]
-        : nuevos;
+      const esDiario = p => p.tag === 'tareas-dia' || p.tag === 'fechas-dia'; // 9-dic-2026: los recordatorios diarios van aparte, nunca en el resumen
+      const diario = nuevos.filter(esDiario), resto = nuevos.filter(p => !esDiario(p));
+      const avisos = diario.concat(resto.length > MAX_AVISOS_SUELTOS
+        ? [{ titulo:`📋 Tienes ${resto.length} pendientes nuevos`, cuerpo: resto.slice(0, 3).map(p => p.titulo.replace(/^\S+\s/, '')).join(', ') + '…', tag:'resumen' }]
+        : resto);
       for(const a of avisos){ resultado.avisos += (await enviarAUsuario(db, u.id, a, enviar)) ? 1 : 0; }
     }
   }catch(e){
@@ -353,4 +391,4 @@ function iniciarAvisosPush(db){
 }
 
 module.exports = { asegurarTablas, iniciarAvisosPush, barrido, enviarAUsuario, guardarSuscripcion, quitarSuscripcion, disponiblePara, configurado, enviarReal,
-  enHorarioLaboral, FUENTES, pendientesOrlando, recordatorioReautorizaciones, pendientesAlejandra, pendientesDaniela, pendientesBeto, pendientesExtraBeto, pendientesRoberto };
+  enHorarioLaboral, FUENTES, pendientesOrlando, recordatorioReautorizaciones, pendientesAlejandra, pendientesDaniela, pendientesBeto, pendientesExtraBeto, pendientesRoberto, recordatorioTareas };

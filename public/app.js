@@ -429,7 +429,7 @@ async function render(){
   if(!mismaPantalla) app.innerHTML = '<div class="empty">Cargando…</div>';
   if(await bloqueoEntrada(app)){ RENDER_CLAVE = null; return; }
   try{
-    if(state.view==='inicio') app.innerHTML = tarjetaMiPantalla() + await viewInicio(); // 27-nov-2026: tarjeta "elige tu pantalla"
+    if(state.view==='inicio') app.innerHTML = tarjetaMiPantalla() + await bloqueMisPendientes() + await viewInicio(); // 27-nov-2026: tarjeta "elige tu pantalla"; 9-dic-2026: mis pendientes
     else if(state.view==='clientes') app.innerHTML = await viewClientes();
     else if(state.view==='pendientes-hoy') app.innerHTML = await viewPendientesHoy();
     else if(state.view==='vales') app.innerHTML = await viewVales();
@@ -1680,6 +1680,43 @@ function irASeccionInicio(id){
   else toast('No hay pendientes de este tipo.', 'success');
 }
 const INI_VER_TODO = {};
+/* ===================== Mis pendientes (9-dic-2026) =====================
+   Roberto: "todo lo pendiente se le debe recordar diario a la persona responsable mediante el tablero".
+   Hasta arriba del inicio de cada quien: sus tareas abiertas (vencidas en rojo) con botón "Hecho". Además le llega
+   al celular un recordatorio diario a las 9 (server/push.js). Roberto ve también los de todos, por persona. */
+function filaPendiente(t, conNombre){
+  const u = [t.vehiculo, t.placas, t.numero].filter(Boolean).join(' · ');
+  const fecha = t.fecha_limite ? String(t.fecha_limite).slice(0, 10).split('-').reverse().join('/') : '';
+  return `<div class="card" style="text-align:left;padding:10px 12px;margin:6px 0;${t.vencida ? 'border-left:4px solid #dc2626;' : ''}">
+    ${u ? `<div class="subtle link" style="font-size:13px;cursor:pointer;" onclick="goSiniestro(${t.siniestro_id})">${esc(u)}</div>` : ''}
+    <div style="margin:2px 0 6px;">${esc(t.descripcion || '')}</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      ${conNombre ? `<span class="badge gris">${esc(t.responsable_nombre || 'Sin responsable')}</span>` : ''}
+      ${fecha ? `<span class="badge ${t.vencida ? 'rojo' : 'azul'}">${t.vencida ? 'Venció' : 'Para'} el ${fecha}</span>` : ''}
+      <button class="btn small" style="margin-left:auto;background:#16a34a;" onclick="pendienteHecho(${t.id})">✅ Hecho</button>
+    </div></div>`;
+}
+async function bloqueMisPendientes(){
+  if(!currentUser || currentUser.rol === 'tecnico') return '';
+  let mias = [], equipo = [];
+  try{ mias = await api('GET', '/api/tareas/mias'); }catch(e){ return ''; }
+  if(['admin','jefe'].includes(currentUser.rol)){ try{ equipo = (await api('GET', '/api/tareas/equipo')).filter(t => t.responsable_id !== currentUser.id); }catch(e){} }
+  let html = seccionInicio('mis-pendientes', '📌 Mis pendientes', 'Te llega un recordatorio diario hasta que lo marques como hecho.', mias, t => filaPendiente(t, false), { max: 8 });
+  if(equipo.length){
+    const porPersona = {};
+    equipo.forEach(t => { (porPersona[t.responsable_nombre || 'Sin responsable'] = porPersona[t.responsable_nombre || 'Sin responsable'] || []).push(t); });
+    const vencidas = equipo.filter(t => t.vencida).length;
+    html += `<details id="sec-pend-equipo" style="margin-top:14px;"><summary style="cursor:pointer;font-weight:700;font-size:17px;">👥 Pendientes del equipo <span class="badge gris">${equipo.length}</span>${vencidas ? ` <span class="badge rojo">${vencidas} vencido${vencidas === 1 ? '' : 's'}</span>` : ''}</summary>
+      ${Object.keys(porPersona).sort().map(n => `<div style="margin-top:10px;font-weight:700;">${esc(n)} <span class="badge gris">${porPersona[n].length}</span></div>${porPersona[n].map(t => filaPendiente(t, false)).join('')}`).join('')}
+    </details>`;
+  }
+  return html ? `<div style="margin-bottom:8px;">${html}</div>` : '';
+}
+async function pendienteHecho(id){
+  try{ await api('PATCH', '/api/tareas/' + id, { estado:'completada' }); toast('Listo, marcado como hecho.', 'success'); render(); }
+  catch(e){ toast(e.message, 'error'); }
+}
+
 function seccionInicio(id, titulo, ayuda, items, renderItem, { max = 10, cerrada = false } = {}){
   if(!items || !items.length) return '';
   const visibles = INI_VER_TODO[id] ? items : items.slice(0, max);

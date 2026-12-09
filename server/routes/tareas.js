@@ -18,6 +18,23 @@ router.get('/', requireAuth, (req, res)=>{
   res.json(db.prepare(sql).all(...params));
 });
 
+// 9-dic-2026. Roberto: "todo lo pendiente se le debe recordar diario a la persona responsable mediante el tablero".
+// /mias = lo pendiente de quien entra (sale hasta arriba de su inicio con botón "Hecho");
+// /equipo = todo lo pendiente de todos, por persona (solo Roberto: admin/jefe).
+const SQL_PENDIENTES = `SELECT t.id, t.siniestro_id, t.descripcion, t.fecha_limite, t.estado, t.creado_en, t.responsable_id,
+    u.nombre AS responsable_nombre, s.numero, s.vehiculo, s.placas, s.aseguradora,
+    CASE WHEN COALESCE(t.fecha_limite,'') != '' AND substr(t.fecha_limite,1,10) < date('now','-6 hours') THEN 1 ELSE 0 END AS vencida
+  FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id LEFT JOIN siniestros s ON s.id = t.siniestro_id
+  WHERE t.estado IN ('pendiente','en_proceso')`;
+const ORDEN_PENDIENTES = ` ORDER BY vencida DESC, (t.fecha_limite IS NULL OR t.fecha_limite = ''), t.fecha_limite ASC, t.creado_en ASC`;
+router.get('/mias', requireAuth, (req, res)=>{
+  res.json(db.prepare(SQL_PENDIENTES + ' AND t.responsable_id = ?' + ORDEN_PENDIENTES).all(req.session.user.id));
+});
+router.get('/equipo', requireAuth, (req, res)=>{
+  if(!['admin','jefe'].includes(req.session.user.rol)) return res.status(403).json({ error:'Solo Roberto ve los pendientes de todos.' });
+  res.json(db.prepare(SQL_PENDIENTES + ORDEN_PENDIENTES).all());
+});
+
 router.post('/', requireAuth, (req, res)=>{
   const b = req.body;
   if(!b.siniestro_id) return res.status(400).json({ error:'La tarea debe ligarse a un expediente.' });
