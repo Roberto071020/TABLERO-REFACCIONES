@@ -5345,8 +5345,9 @@ const COLOR_PIEZA_VALE = { lista:'verde', en_camino:'ambar', sin_pedido:'gris' }
    Roberto: "un apartado para las unidades particulares ... algo sencillo y que tenga su proceso independiente".
    Beto lo captura con el cliente enfrente ("muchas veces se pierde el seguimiento y no recuerda Beto el monto ni lo
    autorizado a reparar"); cada tarjeta dice el siguiente paso y a quién le toca, con un solo botón. Ver server/particulares.js. */
-const PART_QUIEN = { beto:'Beto', alejandra:'Alejandra', daniela:'Daniela' };
-const PART_ROL = { beto:['beto'], alejandra:['atencion_cliente'], daniela:['operativo','beto'] };
+const PART_QUIEN = { beto_ale:'Beto o Alejandra', beto:'Beto', alejandra:'Alejandra', daniela:'Daniela' }; // 9-dic-2026: beto_ale = autorización del cliente
+const PART_ROL = { beto_ale:['beto','atencion_cliente'], beto:['beto'], alejandra:['atencion_cliente'], daniela:['operativo','beto'] };
+let PART_CACHE = {};
 let PART_HIST = false;
 const partDinero = n => n == null || n === '' ? '—' : '$' + Number(n).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 const partFecha = f => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '';
@@ -5354,13 +5355,14 @@ function partMio(p){ return currentUser && (['admin','jefe'].includes(currentUse
 async function viewParticulares(){
   const r = await api('GET', '/api/particulares' + (PART_HIST ? '?historial=1' : ''));
   const l = r.unidades || [];
+  PART_CACHE = {}; l.forEach(p => { PART_CACHE[p.id] = p; });
   const puedeAlta = currentUser && ['beto','atencion_cliente','admin','jefe'].includes(currentUser.rol);
-  const grupos = ['alejandra','beto','daniela'].map(q => ({ q, items: l.filter(p => p.quien === q) }));
+  const grupos = ['beto_ale','alejandra','beto','daniela'].map(q => ({ q, items: l.filter(p => p.quien === q) }));
   const tarjeta = p => cajaInicio(`<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
       <div><div style="font-weight:700;font-size:17px;">🚗 ${esc(p.vehiculo)}${p.placas ? ` <span class="subtle" style="font-weight:400;">${esc(p.placas)}</span>` : ''}</div>
       <div class="subtle">${esc(p.cliente_nombre)}${p.cliente_telefono ? ` · <a href="tel:${esc(p.cliente_telefono)}">${esc(p.cliente_telefono)}</a>` : ''}</div></div>
       <div style="text-align:right;"><b style="font-size:17px;">${partDinero(p.monto)}</b>${p.anticipo_monto ? `<div class="subtle" style="font-size:13px;">anticipo ${partDinero(p.anticipo_monto)}</div>` : ''}</div></div>
-    <div style="margin:8px 0;">🔧 ${esc(p.trabajo)}</div>
+    <div style="margin:8px 0;white-space:pre-line;">🔧 ${esc(p.trabajo)}</div>
     ${p.lleva_piezas ? `<div style="margin:0 0 8px;">📦 ${esc(p.piezas || '')}${p.piezas_costo != null ? ` · ${partDinero(p.piezas_costo)} · ${p.piezas_dias} día(s) de surtido` : ''}${p.piezas_llegaron_en ? ' · <b>ya llegaron</b>' : ''}</div>` : ''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
       <span class="badge ${p.urgente ? 'rojo' : 'ambar'}">${esc(p.texto)}</span>
@@ -5368,6 +5370,7 @@ async function viewParticulares(){
       ${p.fecha_entrega && p.paso !== 'reparar' ? `<span class="badge azul">Entrega ${partFecha(p.fecha_entrega)}</span>` : ''}
     </div>
     ${p.notas ? `<div class="subtle" style="margin-bottom:8px;">${esc(p.notas)}</div>` : ''}
+    ${partAutorizacionInfo(p)}
     ${partFotos(p)}
     <div style="display:flex;gap:6px;flex-wrap:wrap;">${partBotones(p)}</div>`);
   // 3-dic-2026: pagos que Roberto marcó "no cuadra" (Alejandra los corrige) y, para Roberto, los que faltan por confirmar.
@@ -5434,6 +5437,10 @@ function partBotones(p){
   const b = [], mio = partMio(p);
   const btn = (txt, fn, cls = 'btn') => `<button class="${cls}" onclick="${fn}">${txt}</button>`;
   if(mio){
+    // 9-dic-2026: autorización del cliente por WhatsApp (Beto o Alejandra).
+    if(p.paso === 'autorizar') b.push(btn('📲 Mandar trabajos por WhatsApp', `partMandarWA(${p.id})`), btn('✅ Cliente autorizó', `partSubirAutorizacion(${p.id})`, p.aut_enviado_en ? 'btn' : 'btn secondary'));
+    if(p.paso === 'adicional') b.push(btn('📲 Mandar adicional por WhatsApp', `partMandarWA(${p.id}, ${p.adicional_id})`), btn('✅ Cliente autorizó', `partSubirAutorizacion(${p.id}, ${p.adicional_id})`, 'btn secondary'),
+      btn('❌ No lo quiso', `partAccion(${p.id}, 'adicional_cancelar', { adicional_id:${p.adicional_id} }, '¿Cancelar este adicional? No se va a trabajar.')`, 'btn small ghost'));
     if(p.paso === 'seguimiento') b.push(btn('✅ Ya aceptó', `partDecidir(${p.id})`), btn('❌ No aceptó', `partRechazar(${p.id})`, 'btn secondary'));
     if(p.paso === 'cotizar') b.push(btn('💲 Poner cotización', `partCotizar(${p.id})`));
     if(p.paso === 'anticipo') b.push(btn('💵 Registrar anticipo', `partPago(${p.id}, ${Number(p.piezas_costo) || 0}, '', 'anticipo')`), btn('❌ No aceptó', `partRechazar(${p.id})`, 'btn secondary'));
@@ -5445,9 +5452,61 @@ function partBotones(p){
   }
   if(currentUser && ['beto','atencion_cliente','operativo','admin','jefe'].includes(currentUser.rol) && ['reparar','recibir','piezas','anticipo'].includes(p.paso))
     b.push(btn('📅 Fecha de entrega', `partFechaEntrega(${p.id}, '${esc(String(p.fecha_entrega || '').slice(0, 10))}')`, 'btn small secondary'));
+  if(currentUser && ['beto','atencion_cliente','admin','jefe'].includes(currentUser.rol) && p.decision === 'acepta' && !p.terminado_en && p.paso !== 'adicional')
+    b.push(btn('➕ Adicional', `partAdicional(${p.id})`, 'btn small secondary'));
   if(currentUser && ['beto','atencion_cliente','admin','jefe'].includes(currentUser.rol) && !p.entregado_en) b.push(btn('📷 Fotos', `partTomarFotos(${p.id})`, 'btn small secondary'));
   if(currentUser && ['beto','atencion_cliente','admin','jefe'].includes(currentUser.rol)) b.push(btn('✏️', `partEditar(${p.id})`, 'btn small ghost'));
   return b.join('');
+}
+/* ---- Autorización del cliente por WhatsApp (9-dic-2026) ----
+   Roberto (problema con el cliente de la Sorento: "dice que él también pidió trabajar la facia delantera y mi jefe de
+   taller asegura que no"): sin firma en pantalla; se le manda por WhatsApp la lista de trabajos y el total, contesta
+   AUTORIZO y se guarda la captura. "Que ambos tengan la opción" (Beto y Alejandra). Ver server/particulares.js. */
+function partAutorizacionInfo(p){
+  const ads = (p.adicionales || []).map(a => `<div style="margin:2px 0;">➕ ${esc(a.trabajo)} · ${partDinero(a.monto)} ${a.autorizado_en
+    ? `<span class="badge verde">✅ Autorizó ${partFecha(a.autorizado_en)}</span>${a.captura_id ? ` <a href="#" onclick="partVerFoto(${Number(a.captura_id)});return false;">ver captura</a>` : ''}`
+    : `<span class="badge rojo">Sin autorizar: no trabajarlo</span>`}</div>`).join('');
+  let principal = '';
+  if(p.aut_cliente_en) principal = `<div style="margin:0 0 6px;"><span class="badge verde">✅ Cliente autorizó por WhatsApp ${partFecha(p.aut_cliente_en)}</span>${p.aut_captura_id ? ` <a href="#" onclick="partVerFoto(${Number(p.aut_captura_id)});return false;">ver captura</a>` : ''}</div>`;
+  return principal || ads ? `<div style="margin:0 0 8px;">${principal}${ads}</div>` : '';
+}
+function partEsCelular(){ return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''); }
+function partMandarWA(id, adicionalId){
+  const p = PART_CACHE[id]; if(!p) return;
+  const ad = adicionalId ? (p.adicionales || []).find(a => a.id === adicionalId) : null;
+  const texto = ad ? ad.mensaje : p.aut_mensaje, tel = p.wa_tel || '';
+  const url = partEsCelular() ? `https://wa.me/${tel}?text=${encodeURIComponent(texto)}` : `https://web.whatsapp.com/send?${tel ? 'phone=' + tel + '&' : ''}text=${encodeURIComponent(texto)}`;
+  window.open(url, '_blank');
+  showModal(`<h3 style="margin-top:0;">📲 ¿Ya se lo mandaste?</h3>
+    ${!tel ? '<p class="subtle">El cliente no tiene teléfono capturado: elige su chat en WhatsApp (y corrígelo con ✏️).</p>' : ''}
+    <div style="white-space:pre-wrap;background:#f4f4f5;border-radius:10px;padding:10px;font-size:14px;margin:0 0 10px;">${esc(texto)}</div>
+    <p class="subtle" style="margin:0 0 6px;">Cuando conteste AUTORIZO, toca "Cliente autorizó" y sube la captura de su respuesta.</p>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Todavía no</button><button class="btn" onclick="partAccion(${id}, 'aut_enviado', ${adicionalId ? `{ adicional_id:${adicionalId} }` : '{}'})">Sí, ya se lo mandé</button></div>`);
+}
+function partSubirAutorizacion(id, adicionalId){
+  showModal(`<h3 style="margin-top:0;">✅ El cliente autorizó</h3>
+    <p>Sube la captura de pantalla donde el cliente responde <b>AUTORIZO</b> (que se vea su número o nombre y la fecha).</p>
+    <div class="field"><input id="pa_captura" type="file" accept="image/*"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" id="pa_btn" onclick="partGuardarAutorizacion(${id}, ${adicionalId || 0})">Guardar</button></div>`);
+}
+async function partGuardarAutorizacion(id, adicionalId){
+  const f = document.getElementById('pa_captura').files[0];
+  if(!f){ toast('Elige la captura de la respuesta del cliente.', 'error'); return; }
+  const btnG = document.getElementById('pa_btn'); if(btnG){ btnG.disabled = true; btnG.textContent = 'Subiendo…'; }
+  const fd = new FormData(); fd.append('foto', f); if(adicionalId) fd.append('adicional_id', String(adicionalId));
+  try{
+    const r = await fetch(`/api/particulares/${id}/autorizacion`, { method:'POST', body: fd, credentials:'same-origin' });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(d.error || 'No se pudo guardar.');
+    closeModal(); toast('Autorización guardada.', 'success'); render();
+  }catch(e){ toast(e.message, 'error'); if(btnG){ btnG.disabled = false; btnG.textContent = 'Guardar'; } }
+}
+function partAdicional(id){
+  showModal(`<h3 style="margin-top:0;">➕ Trabajo adicional</h3>
+    <p class="subtle" style="margin:0 0 8px;">Lo que el cliente pide fuera de lo autorizado. No se trabaja hasta que responda AUTORIZO por WhatsApp.</p>
+    <div class="field"><label>¿Qué pidió?</label><input id="pad_trabajo" placeholder="Reparar y pintar fascia delantera"></div>
+    <div class="field"><label>Costo adicional</label><input id="pad_monto" type="number" inputmode="decimal" placeholder="$"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="partAccion(${id}, 'adicional', { trabajo: partVal('pad_trabajo'), monto: partVal('pad_monto') })">Guardar</button></div>`);
 }
 const partVal = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
 function partNuevo(){
@@ -5457,7 +5516,7 @@ function partNuevo(){
     <div class="field"><label>Teléfono</label><input id="pn_tel" type="tel" inputmode="tel"></div>
     <div class="field"><label>Vehículo (marca, modelo, año, color)</label><input id="pn_veh" placeholder="Nissan Versa 2019 blanco"></div>
     <div class="field"><label>Placas</label><input id="pn_placas"></div>
-    <div class="field"><label>¿Qué se va a hacer?</label><textarea id="pn_trabajo" rows="3" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Reparar y pintar fascia y salpicadera"></textarea></div>
+    <div class="field"><label>¿Qué se va a hacer? (un trabajo por renglón: es la lista que el cliente va a autorizar por WhatsApp)</label><textarea id="pn_trabajo" rows="4" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Reparar y pintar cofre&#10;Reparar y pintar toldo"></textarea></div>
     <div class="field"><label>Monto total</label><input id="pn_monto" type="number" inputmode="decimal" placeholder="$"></div>
     <label style="display:flex;align-items:center;gap:10px;margin:4px 0 12px;font-weight:600;"><input type="checkbox" id="pn_piezas_si" style="width:22px;height:22px;margin:0;" onchange="document.getElementById('pn_piezas_box').style.display=this.checked?'block':'none'"> Lleva piezas a cambio</label>
     <div id="pn_piezas_box" style="display:none;">

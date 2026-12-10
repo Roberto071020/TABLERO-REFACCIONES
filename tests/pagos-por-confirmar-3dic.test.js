@@ -11,6 +11,7 @@ for(const f of [TEST_DB, TEST_DB + '-wal', TEST_DB + '-shm']) if(fs.existsSync(f
 process.env.TEST_DB_PATH = TEST_DB;
 process.env.LINEA_BASE_DANIELA = '9999-12-31';
 process.env.LINEA_BASE_ALEJANDRA = '9999-12-31';
+process.env.LINEA_BASE_AUT_PARTICULAR = '9999-12-31'; // 9-dic-2026: la autorización por WhatsApp se prueba en particulares-autorizacion-9dic
 
 const app = require('../server/index');
 const db = require('../server/db');

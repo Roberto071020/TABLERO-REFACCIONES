@@ -63,6 +63,60 @@ function asegurarTabla(db){
   for(const [c, t] of [['pago_forma','TEXT'], ['pago_confirmado_en','TEXT'], ['pago_confirmado_por','TEXT'], ['pago_no_cuadra_nota','TEXT'], ['pago_no_cuadra_en','TEXT'],
     ['anticipo_forma','TEXT'], ['anticipo_confirmado_en','TEXT'], ['anticipo_confirmado_por','TEXT'], ['anticipo_no_cuadra_nota','TEXT'], ['anticipo_no_cuadra_en','TEXT']])
     if(!cols.includes(c)) db.exec(`ALTER TABLE particulares ADD COLUMN ${c} ${t}`);
+  // 9-dic-2026: autorización del cliente por WhatsApp (ver textoAutorizacion).
+  for(const [c, t] of [['aut_enviado_en','TEXT'], ['aut_enviado_por','TEXT'], ['aut_cliente_en','TEXT'], ['aut_marcado_por','TEXT'], ['aut_captura_id','INTEGER']])
+    if(!cols.includes(c)) db.exec(`ALTER TABLE particulares ADD COLUMN ${c} ${t}`);
+  const colsF = db.prepare('PRAGMA table_info(particulares_fotos)').all().map(c => c.name);
+  if(!colsF.includes('tipo')) db.exec(`ALTER TABLE particulares_fotos ADD COLUMN tipo TEXT NOT NULL DEFAULT 'dano'`); // dano | autorizacion
+  db.exec(`CREATE TABLE IF NOT EXISTS particulares_adicionales (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    particular_id INTEGER NOT NULL,
+    trabajo TEXT NOT NULL,
+    monto REAL NOT NULL,
+    enviado_en TEXT,
+    autorizado_en TEXT,
+    captura_id INTEGER,
+    cancelado_en TEXT,
+    creado_por TEXT,
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+}
+
+// ===================== Autorización del cliente por WhatsApp (9-dic-2026) =====================
+// Roberto, tras el problema con el cliente de la Sorento ("dice que él también pidió trabajar la fascia delantera y mi
+// jefe de taller asegura que no"): sin firma en pantalla ("pueden decir que no es su firma"); se le manda al cliente por
+// WhatsApp la lista de trabajos y el total, contesta AUTORIZO y se guarda la captura. "Que ambos tengan la opción" (Beto
+// y Alejandra). Sin autorización no se marca terminada; un trabajo adicional lleva su propia autorización.
+// Solo aplica a los particulares dados de alta desde esta fecha (los que ya estaban en proceso siguen igual).
+const LINEA_BASE_AUTORIZACION = process.env.LINEA_BASE_AUT_PARTICULAR || '2026-12-10';
+const requiereAutorizacion = p => p.decision === 'acepta' && String(p.creado_en || '').slice(0, 10) >= LINEA_BASE_AUTORIZACION;
+function renglonesTrabajo(t){
+  const l = String(t || '').split(/\r?\n|;/).map(x => x.trim().replace(/^[-•*]\s*/, '')).filter(Boolean);
+  return l.length ? l : [String(t || '').trim()];
+}
+function textoAutorizacion(p, adicional){
+  const unidad = [p.vehiculo, p.placas].filter(Boolean).join(' · ');
+  const nombre = String(p.cliente_nombre || '').split(/\s+/)[0];
+  if(adicional) return `Servicio Cristian · ${unidad}\n\nHola${nombre ? ' ' + nombre : ''}, este es el trabajo ADICIONAL que nos pidió:\n• ${renglonesTrabajo(adicional.trabajo).join('\n• ')}\nCosto adicional: ${dinero(adicional.monto)}\n\nPor favor responda AUTORIZO para realizarlo.`;
+  return `Servicio Cristian · ${unidad}\n\nHola${nombre ? ' ' + nombre : ''}, estos son los trabajos que nos autoriza:\n• ${renglonesTrabajo(p.trabajo).join('\n• ')}\nTotal: ${dinero(p.monto)}\n\nCualquier trabajo que no esté en esta lista no se realiza sin su autorización.\nPor favor responda AUTORIZO para iniciar.`;
+}
+function telWhatsApp(t){
+  const d = String(t || '').replace(/\D/g, '');
+  if(d.length === 10) return '52' + d;
+  if(d.length === 12 && d.startsWith('52')) return d;
+  if(d.length === 13 && d.startsWith('521')) return '52' + d.slice(3);
+  return d.length >= 10 ? d : '';
+}
+function adicionalesDe(db, id){
+  try{ return db.prepare(`SELECT * FROM particulares_adicionales WHERE particular_id=? AND cancelado_en IS NULL ORDER BY id`).all(id); }catch(e){ return []; }
+}
+function enriquecer(db, p, hoy){
+  const adicionales = adicionalesDe(db, p.id);
+  const extra = adicionales.filter(a => a.autorizado_en).reduce((s, a) => s + Number(a.monto || 0), 0);
+  const q = { ...p, adicionales, monto_adicionales: extra };
+  return { ...q, saldo: saldo(q), fotos: fotosDe(db, p.id), requiere_autorizacion: requiereAutorizacion(p),
+    aut_mensaje: textoAutorizacion(p), wa_tel: telWhatsApp(p.cliente_telefono),
+    adicionales: adicionales.map(a => ({ ...a, mensaje: textoAutorizacion(p, a) })), ...siguientePaso(q, hoy) };
 }
 
 const hoyMx = (f = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone:'America/Mexico_City', year:'numeric', month:'2-digit', day:'2-digit' }).format(f);
@@ -79,6 +133,9 @@ function siguientePaso(p, hoy = hoyMx()){
   }
   // Si la dejó en el taller, el inventario va primero (aunque esté esperando piezas).
   if(p.en_taller && !p.recibido_en) return { paso:'recibir', texto:'La dejó en el taller: hacer su inventario', quien:'alejandra', urgente:true };
+  // 9-dic-2026: autorización del cliente por WhatsApp (Beto o Alejandra).
+  if(requiereAutorizacion(p) && !p.aut_cliente_en)
+    return { paso:'autorizar', texto: p.aut_enviado_en ? `Esperando que el cliente responda AUTORIZO (enviado ${String(p.aut_enviado_en).slice(0, 10).split('-').reverse().join('/')}). No empezar sin su respuesta` : 'Mandar al cliente por WhatsApp los trabajos y el total. No empezar sin su AUTORIZO', quien:'beto_ale', urgente:true };
   if(p.lleva_piezas && (p.piezas_costo == null || p.piezas_costo === '')) return { paso:'cotizar', texto:'Cotizar piezas (costo y días de surtido)', quien:'daniela' };
   if(p.lleva_piezas && !p.anticipo_en) return { paso:'anticipo', texto:`Pasarle la cotización y cobrar anticipo (${dinero(p.piezas_costo)})`, quien:'alejandra' };
   if(p.lleva_piezas && !p.piezas_llegaron_en) return { paso:'piezas', texto:'Anticipo pagado: pedir piezas y marcar cuando lleguen', quien:'daniela' };
@@ -87,17 +144,19 @@ function siguientePaso(p, hoy = hoyMx()){
     const noLlego = cita && cita < hoy;
     return { paso:'recibir', texto: !cita ? 'Darle cita para que traiga la unidad' : noLlego ? `No llegó a su cita del ${cita.split('-').reverse().join('/')}: llámale` : cita === hoy ? 'La trae hoy: recibirla e inventario' : `Cita el ${cita.split('-').reverse().join('/')}`, quien:'alejandra', urgente: !!noLlego || cita === hoy };
   }
+  const adPend = (p.adicionales || []).find(a => !a.autorizado_en && !a.cancelado_en);
+  if(!p.terminado_en && adPend) return { paso:'adicional', adicional_id: adPend.id, texto: adPend.enviado_en ? `Adicional esperando AUTORIZO del cliente: ${adPend.trabajo}. No trabajarlo todavía` : `Adicional sin autorizar: ${adPend.trabajo}. Mandarlo al cliente por WhatsApp`, quien:'beto_ale', urgente:true };
   if(!p.terminado_en) return { paso:'reparar', texto: p.fecha_entrega ? `En reparación · entrega ${String(p.fecha_entrega).slice(0, 10).split('-').reverse().join('/')}` : 'En reparación · falta fecha de entrega', quien:'beto', urgente: !p.fecha_entrega || String(p.fecha_entrega).slice(0, 10) <= hoy };
   if(!p.pagado_en) return { paso:'cobrar', texto:`Terminada: cobrar saldo (${dinero(saldo(p))})`, quien:'alejandra', urgente:true };
   return { paso:'entregar', texto:'Pagada: entregar al cliente', quien:'alejandra', urgente:true };
 }
-function saldo(p){ return Math.max(0, Number(p.monto || 0) - Number(p.anticipo_monto || 0)); }
+function saldo(p){ return Math.max(0, Number(p.monto || 0) + Number(p.monto_adicionales || 0) - Number(p.anticipo_monto || 0)); }
 
 function listar(db, { historial = false } = {}){
   asegurarTabla(db);
   const filas = db.prepare(`SELECT * FROM particulares WHERE ${historial ? "(decision = 'rechaza' OR entregado_en IS NOT NULL)" : "decision != 'rechaza' AND entregado_en IS NULL"} ORDER BY ${historial ? 'actualizado_en DESC LIMIT 100' : 'creado_en ASC'}`).all();
   const hoy = hoyMx();
-  return filas.map(p => ({ ...p, saldo: saldo(p), fotos: fotosDe(db, p.id), ...siguientePaso(p, hoy) }));
+  return filas.map(p => enriquecer(db, p, hoy));
 }
 
 const TEXTO = v => (v == null ? '' : String(v).trim());
@@ -129,12 +188,12 @@ function crear(db, b, usuario){
 
 // 24-nov-2026: fotos del daño (Beto al presupuestar; Ale las compara al recibir la unidad).
 function fotosDe(db, id){
-  try{ return db.prepare(`SELECT id FROM particulares_fotos WHERE particular_id=? AND eliminado=0 ORDER BY id`).all(id).map(f => f.id); }catch(e){ return []; }
+  try{ return db.prepare(`SELECT id FROM particulares_fotos WHERE particular_id=? AND eliminado=0 AND COALESCE(tipo,'dano')='dano' ORDER BY id`).all(id).map(f => f.id); }catch(e){ return []; }
 }
 function obtener(db, id){
   asegurarTabla(db);
   const p = db.prepare('SELECT * FROM particulares WHERE id = ?').get(id);
-  return p ? { ...p, saldo: saldo(p), fotos: fotosDe(db, p.id), ...siguientePaso(p) } : null;
+  return p ? enriquecer(db, p, hoyMx()) : null;
 }
 
 // Cada botón de la pantalla es una acción. Regresa los campos que cambian.
@@ -181,8 +240,36 @@ function accion(db, p, a, b, usuario){
       if(!FECHA(b.fecha_entrega)) throw err('Pon la fecha de entrega.');
       return { fecha_entrega: FECHA(b.fecha_entrega) };
     }
+    // 9-dic-2026: autorización del cliente por WhatsApp.
+    case 'aut_enviado': {
+      const quien = (usuario && usuario.nombre) || null;
+      if(b.adicional_id){
+        const a = db.prepare('SELECT * FROM particulares_adicionales WHERE id=? AND particular_id=? AND cancelado_en IS NULL').get(b.adicional_id, p.id);
+        if(!a) throw err('Ese adicional ya no existe.');
+        db.prepare('UPDATE particulares_adicionales SET enviado_en=? WHERE id=?').run(ahora, a.id);
+        return {};
+      }
+      return { aut_enviado_en: ahora, aut_enviado_por: quien };
+    }
+    case 'adicional': {
+      const t = TEXTO(b.trabajo), m = NUM(b.monto);
+      if(!t) throw err('Escribe qué trabajo adicional pidió.');
+      if(m == null || isNaN(m) || m < 0) throw err('Pon el costo del adicional.');
+      if(p.terminado_en) throw err('La unidad ya está terminada.');
+      db.prepare('INSERT INTO particulares_adicionales (particular_id, trabajo, monto, creado_por) VALUES (?,?,?,?)').run(p.id, t, m, (usuario && usuario.nombre) || null);
+      return {};
+    }
+    case 'adicional_cancelar': {
+      const a = db.prepare('SELECT * FROM particulares_adicionales WHERE id=? AND particular_id=? AND cancelado_en IS NULL').get(b.adicional_id, p.id);
+      if(!a) throw err('Ese adicional ya no existe.');
+      if(a.autorizado_en) throw err('El cliente ya lo autorizó.');
+      db.prepare('UPDATE particulares_adicionales SET cancelado_en=? WHERE id=?').run(ahora, a.id);
+      return {};
+    }
     case 'terminado': {
       if(!p.recibido_en) throw err('La unidad no se ha recibido en el taller.');
+      if(requiereAutorizacion(p) && !p.aut_cliente_en) throw err('Falta la autorización del cliente por WhatsApp (su AUTORIZO).');
+      if(adicionalesDe(db, p.id).some(a => !a.autorizado_en)) throw err('Hay un trabajo adicional sin autorizar: que el cliente responda AUTORIZO o cancélalo.');
       return { terminado_en: ahora };
     }
     case 'pago': {
@@ -219,11 +306,25 @@ function accion(db, p, a, b, usuario){
   }
 }
 
+// 9-dic-2026: el cliente respondió AUTORIZO -> se guarda la captura de su respuesta (Beto o Alejandra).
+function registrarAutorizacion(db, p, fotoId, adicionalId, usuario){
+  const ahora = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  if(adicionalId){
+    const a = db.prepare('SELECT * FROM particulares_adicionales WHERE id=? AND particular_id=? AND cancelado_en IS NULL').get(adicionalId, p.id);
+    if(!a) throw Object.assign(new Error('Ese adicional ya no existe.'), { status:400 });
+    db.prepare('UPDATE particulares_adicionales SET autorizado_en=?, captura_id=? WHERE id=?').run(ahora, fotoId, a.id);
+    return { campo:'adicional_autorizado', valor:`${a.trabajo} · ${dinero(a.monto)}` };
+  }
+  db.prepare(`UPDATE particulares SET aut_cliente_en=?, aut_captura_id=?, aut_marcado_por=?, actualizado_en=datetime('now') WHERE id=?`).run(ahora, fotoId, (usuario && usuario.nombre) || null, p.id);
+  return { campo:'aut_cliente_en', valor: ahora };
+}
+
 // Quién puede tocar cada acción (admin y jefe, todas).
 const QUIEN_ACCION = {
   decision: ['beto','atencion_cliente'], cotizar: ['operativo','beto'], anticipo: ['atencion_cliente'], piezas_llegaron: ['operativo'],
   cita: ['atencion_cliente','beto'], recibir: ['atencion_cliente'], fecha_entrega: ['beto','atencion_cliente','operativo'],
   terminado: ['beto'], pago: ['atencion_cliente'], entregar: ['atencion_cliente'],
+  aut_enviado: ['beto','atencion_cliente'], adicional: ['beto','atencion_cliente'], adicional_cancelar: ['beto','atencion_cliente'], // 9-dic-2026
 };
 // 3-dic-2026 (Roberto: "solo yo confirmaría"): confirmar el pago es solo del admin, ni siquiera del jefe.
 const SOLO_ADMIN = ['confirmar_pago', 'pago_no_cuadra'];
@@ -273,7 +374,7 @@ function pushRoberto(db){
 function pendientesPush(db, quien){
   let l = [];
   try{ l = listar(db); }catch(e){ return []; }
-  const avisos = l.filter(p => p.quien === quien && (p.urgente || ['cotizar','anticipo','piezas','cobrar','entregar'].includes(p.paso)))
+  const avisos = l.filter(p => (p.quien === quien || (p.quien === 'beto_ale' && ['beto','alejandra'].includes(quien))) && (p.urgente || ['cotizar','anticipo','piezas','cobrar','entregar'].includes(p.paso)))
     .map(p => ({ clave:`part-${p.id}-${p.paso}${p.paso === 'seguimiento' || p.paso === 'recibir' ? '-' + hoyMx() : ''}`, titulo:'🙋 Particular: ' + p.texto.split(':')[0], cuerpo:`${[p.vehiculo, p.placas, p.cliente_nombre].filter(Boolean).join(' · ')}: ${p.texto}` }));
   // 3-dic-2026: Roberto marcó que el pago no cuadra -> le llega a Alejandra (aunque la unidad ya se haya entregado).
   if(quien === 'alejandra'){
@@ -286,4 +387,5 @@ function pendientesPush(db, quien){
 function pagosNoCuadra(db){ return pagosPorConfirmar(db).filter(p => p.no_cuadra); }
 
 module.exports = { asegurarTabla, listar, obtener, crear, accion, puede, siguientePaso, saldo, pendientesPush, QUIEN_ACCION, DIAS_SEGUIMIENTO,
-  pagosPorConfirmar, pagosNoCuadra, pushRoberto, FORMAS_PAGO, DIAS_PAGO_ROJO, CONCEPTOS };
+  pagosPorConfirmar, pagosNoCuadra, pushRoberto, FORMAS_PAGO, DIAS_PAGO_ROJO, CONCEPTOS,
+  textoAutorizacion, telWhatsApp, registrarAutorizacion, requiereAutorizacion, LINEA_BASE_AUTORIZACION };

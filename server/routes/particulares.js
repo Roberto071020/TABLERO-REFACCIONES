@@ -58,6 +58,8 @@ router.post('/:id/accion', requireAuth, requireRole(...ROLES), (req, res) => {
       db.prepare(`UPDATE particulares SET ${campos.map(c => c + ' = ?').join(', ')}, actualizado_en = datetime('now') WHERE id = ?`).run(...campos.map(c => cambios[c]), p.id);
       for(const c of campos) registrarAuditoria(db, { entidad_tipo:'particular', entidad_id:p.id, accion:a, campo:c, valor_anterior:p[c], valor_nuevo:cambios[c], usuario:req.session.user });
     }
+    // 9-dic-2026: los adicionales viven en su propia tabla; igual quedan en la auditoría.
+    else if(['adicional','adicional_cancelar','aut_enviado'].includes(a)) registrarAuditoria(db, { entidad_tipo:'particular', entidad_id:p.id, accion:a, valor_nuevo: JSON.stringify({ trabajo:(req.body||{}).trabajo, monto:(req.body||{}).monto, adicional_id:(req.body||{}).adicional_id }), usuario:req.session.user });
     res.json(P.obtener(db, p.id));
   }catch(e){ responder(res, e); }
 });
@@ -91,6 +93,24 @@ router.post('/:id/fotos', requireAuth, requireRole(...ROLES), upload.fields([{ n
   registrarAuditoria(db, { entidad_tipo:'particular', entidad_id:p.id, accion:'foto_subida', valor_nuevo:'Foto del daño', usuario:req.session.user });
   res.status(201).json({ id: Number(info.lastInsertRowid) });
 });
+// 9-dic-2026. Roberto: el cliente contesta AUTORIZO por WhatsApp y se guarda la captura (Beto o Alejandra).
+// Campo opcional adicional_id: la autorización es de un trabajo adicional.
+router.post('/:id/autorizacion', requireAuth, requireRole('beto','atencion_cliente','admin','jefe'), upload.fields([{ name:'foto', maxCount:1 }, { name:'miniatura', maxCount:1 }]), (req, res) => {
+  const foto = req.files && req.files.foto && req.files.foto[0];
+  const mini = req.files && req.files.miniatura && req.files.miniatura[0];
+  const borrar = () => { for(const l of Object.values(req.files || {})) for(const f of l) fs.unlink(f.path, () => {}); };
+  if(!foto){ borrar(); return res.status(400).json({ error:'Sube la captura de la respuesta del cliente.' }); }
+  P.asegurarTabla(db);
+  const p = db.prepare('SELECT * FROM particulares WHERE id = ?').get(req.params.id);
+  if(!p){ borrar(); return res.status(404).json({ error:'No encontrada.' }); }
+  try{
+    const info = db.prepare(`INSERT INTO particulares_fotos (particular_id, nombre_almacenado, miniatura, mime, tamano, subido_por, tipo) VALUES (?,?,?,?,?,?, 'autorizacion')`)
+      .run(p.id, foto.filename, mini ? mini.filename : null, foto.mimetype, foto.size + (mini ? mini.size : 0), req.session.user.id);
+    const r = P.registrarAutorizacion(db, p, Number(info.lastInsertRowid), Number((req.body || {}).adicional_id) || null, req.session.user);
+    registrarAuditoria(db, { entidad_tipo:'particular', entidad_id:p.id, accion:'cliente_autorizo', campo:r.campo, valor_nuevo:r.valor, usuario:req.session.user });
+    res.status(201).json(P.obtener(db, p.id));
+  }catch(e){ borrar(); responder(res, e); }
+});
 router.get('/fotos/:fid', requireAuth, requireRole(...ROLES), (req, res) => {
   P.asegurarTabla(db);
   const f = db.prepare('SELECT * FROM particulares_fotos WHERE id = ? AND eliminado = 0').get(req.params.fid);
@@ -98,7 +118,7 @@ router.get('/fotos/:fid', requireAuth, requireRole(...ROLES), (req, res) => {
   const nombre = (req.query.mini && f.miniatura) ? f.miniatura : f.nombre_almacenado;
   const ruta = path.join(UPLOAD_DIR, nombre);
   if(!fs.existsSync(ruta)) return res.status(404).json({ error:'La foto ya no está disponible.' });
-  if(req.query.descargar) res.setHeader('Content-Disposition', `attachment; filename="particular_${f.particular_id}_dano_${f.id}${path.extname(nombre) || '.jpg'}"`);
+  if(req.query.descargar) res.setHeader('Content-Disposition', `attachment; filename="particular_${f.particular_id}_${f.tipo === 'autorizacion' ? 'autorizacion' : 'dano'}_${f.id}${path.extname(nombre) || '.jpg'}"`);
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.type(nombre.endsWith('.jpg') ? 'image/jpeg' : (f.mime || 'image/jpeg')).sendFile(ruta);
 });
