@@ -4,6 +4,8 @@ const db = require('../db');
 const { requireAuth } = require('../auth');
 const { registrarAuditoria } = require('../utils');
 const router = express.Router();
+const TA = require('../tareasAuto'); // 10-dic-2026: comentario al cerrar, "Actualizar" en seguimientos y cierre automático
+try{ TA.asegurar(db); }catch(e){ console.error('[tareas] asegurar', e && e.message); }
 
 const ESTADOS = ['pendiente','en_proceso','completada','cancelada'];
 
@@ -22,17 +24,64 @@ router.get('/', requireAuth, (req, res)=>{
 // /mias = lo pendiente de quien entra (sale hasta arriba de su inicio con botón "Hecho");
 // /equipo = todo lo pendiente de todos, por persona (solo Roberto: admin/jefe).
 const SQL_PENDIENTES = `SELECT t.id, t.siniestro_id, t.descripcion, t.fecha_limite, t.estado, t.creado_en, t.responsable_id,
-    u.nombre AS responsable_nombre, s.numero, s.vehiculo, s.placas, s.aseguradora,
+    u.nombre AS responsable_nombre, u.rol AS responsable_rol, s.numero, s.vehiculo, s.placas, s.aseguradora,
     CASE WHEN COALESCE(t.fecha_limite,'') != '' AND substr(t.fecha_limite,1,10) < date('now','-6 hours') THEN 1 ELSE 0 END AS vencida
   FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id LEFT JOIN siniestros s ON s.id = t.siniestro_id
   WHERE t.estado IN ('pendiente','en_proceso')`;
 const ORDEN_PENDIENTES = ` ORDER BY vencida DESC, (t.fecha_limite IS NULL OR t.fecha_limite = ''), t.fecha_limite ASC, t.creado_en ASC`;
+// 10-dic-2026: cada renglón trae su clase (seguimiento no se cierra a mano) y la última actualización escrita.
+function conDetalle(filas){
+  const nota = db.prepare('SELECT texto, usuario_nombre, creado_en FROM tareas_notas WHERE tarea_id = ? ORDER BY id DESC LIMIT 1');
+  return filas.map(t => ({ ...t, clase: TA.claseTarea(t), ultima_nota: nota.get(t.id) || null }));
+}
 router.get('/mias', requireAuth, (req, res)=>{
-  res.json(db.prepare(SQL_PENDIENTES + ' AND t.responsable_id = ?' + ORDEN_PENDIENTES).all(req.session.user.id));
+  try{ TA.revisarCierres(db); }catch(e){ console.error('[tareas] cierres', e && e.message); }
+  res.json(conDetalle(db.prepare(SQL_PENDIENTES + ' AND t.responsable_id = ?' + ORDEN_PENDIENTES).all(req.session.user.id)));
 });
 router.get('/equipo', requireAuth, (req, res)=>{
   if(!['admin','jefe'].includes(req.session.user.rol)) return res.status(403).json({ error:'Solo Roberto ve los pendientes de todos.' });
-  res.json(db.prepare(SQL_PENDIENTES + ORDEN_PENDIENTES).all());
+  try{ TA.revisarCierres(db); }catch(e){ console.error('[tareas] cierres', e && e.message); }
+  res.json(conDetalle(db.prepare(SQL_PENDIENTES + ORDEN_PENDIENTES).all()));
+});
+// 10-dic-2026. Roberto: "Necesito los comentarios" -> lo que se cerró hoy (a mano con su comentario, o solo).
+router.get('/equipo/hechos', requireAuth, (req, res)=>{
+  if(!['admin','jefe'].includes(req.session.user.rol)) return res.status(403).json({ error:'Solo Roberto ve los pendientes de todos.' });
+  res.json(db.prepare(`SELECT t.id, t.siniestro_id, t.descripcion, t.completado_en, t.comentario_cierre, t.cierre_auto,
+      u.nombre AS responsable_nombre, c.nombre AS completado_por_nombre, s.numero, s.vehiculo, s.placas
+    FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id LEFT JOIN usuarios c ON c.id = t.completado_por LEFT JOIN siniestros s ON s.id = t.siniestro_id
+    WHERE t.estado = 'completada' AND date(replace(substr(t.completado_en,1,19),'T',' '), '-6 hours') = date('now','-6 hours')
+      AND (COALESCE(t.comentario_cierre,'') != '' OR COALESCE(t.cierre_auto,'') != '')
+    ORDER BY t.completado_en DESC`).all());
+});
+// "Hecho" desde Mis pendientes: con comentario obligatorio. Los de seguimiento solo los cierra Roberto (o el sistema).
+router.post('/:id/hecho', requireAuth, (req, res)=>{
+  const t = db.prepare('SELECT t.*, u.rol AS responsable_rol FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id WHERE t.id = ?').get(req.params.id);
+  if(!t) return res.status(404).json({ error:'Pendiente no encontrado.' });
+  const yo = req.session.user, jefe = ['admin','jefe'].includes(yo.rol);
+  if(!jefe && t.responsable_id !== yo.id) return res.status(403).json({ error:'Este pendiente no es tuyo.' });
+  if(!['pendiente','en_proceso'].includes(t.estado)) return res.status(400).json({ error:'Ya estaba cerrado.' });
+  const comentario = String((req.body || {}).comentario || '').trim();
+  if(comentario.length < 5) return res.status(400).json({ error:'Escribe qué hiciste (lo ve Roberto).' });
+  if(TA.claseTarea(t) === 'seguimiento' && !jefe) return res.status(400).json({ error:'Los seguimientos no se cierran a mano: usa "Actualizar". Se cierran solos cuando la aseguradora autoriza.' });
+  db.prepare(`UPDATE tareas SET estado='completada', completado_en=?, completado_por=?, comentario_cierre=? WHERE id=?`).run(new Date().toISOString(), yo.id, comentario, t.id);
+  registrarAuditoria(db, { entidad_tipo:'tarea', entidad_id:t.id, accion:'hecho', campo:'estado', valor_anterior:t.estado, valor_nuevo:'completada: ' + comentario, usuario:yo });
+  res.json({ ok:true });
+});
+// "Actualizar" un seguimiento: qué dijo la aseguradora; pasa al siguiente día hábil (o a la fecha que pongan).
+router.post('/:id/actualizar', requireAuth, (req, res)=>{
+  const t = db.prepare('SELECT * FROM tareas WHERE id = ?').get(req.params.id);
+  if(!t) return res.status(404).json({ error:'Pendiente no encontrado.' });
+  const yo = req.session.user;
+  if(!['admin','jefe'].includes(yo.rol) && t.responsable_id !== yo.id) return res.status(403).json({ error:'Este pendiente no es tuyo.' });
+  if(!['pendiente','en_proceso'].includes(t.estado)) return res.status(400).json({ error:'Ya estaba cerrado.' });
+  const texto = String((req.body || {}).texto || '').trim();
+  if(texto.length < 5) return res.status(400).json({ error:'Escribe qué te dijeron o qué hiciste.' });
+  const f = String((req.body || {}).fecha_limite || '');
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : TA.siguienteDiaHabil();
+  db.prepare('INSERT INTO tareas_notas (tarea_id, texto, usuario_id, usuario_nombre) VALUES (?,?,?,?)').run(t.id, texto, yo.id, yo.nombre);
+  db.prepare("UPDATE tareas SET fecha_limite=?, estado='en_proceso' WHERE id=?").run(fecha, t.id);
+  registrarAuditoria(db, { entidad_tipo:'tarea', entidad_id:t.id, accion:'actualizacion', campo:'fecha_limite', valor_anterior:t.fecha_limite, valor_nuevo:`${fecha}: ${texto}`, usuario:yo });
+  res.json({ ok:true, fecha_limite: fecha });
 });
 
 router.post('/', requireAuth, (req, res)=>{

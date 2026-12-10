@@ -1690,17 +1690,24 @@ function filaPendiente(t, conNombre){
   return `<div class="card" style="text-align:left;padding:10px 12px;margin:6px 0;${t.vencida ? 'border-left:4px solid #dc2626;' : ''}">
     ${u ? `<div class="subtle link" style="font-size:13px;cursor:pointer;" onclick="goSiniestro(${t.siniestro_id})">${esc(u)}</div>` : ''}
     <div style="margin:2px 0 6px;">${esc(t.descripcion || '')}</div>
+    ${t.ultima_nota ? `<div class="subtle" style="font-size:13px;margin:0 0 6px;">📝 ${esc(t.ultima_nota.usuario_nombre || '')} (${esc(partFecha(t.ultima_nota.creado_en))}): ${esc(t.ultima_nota.texto)}</div>` : ''}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       ${conNombre ? `<span class="badge gris">${esc(t.responsable_nombre || 'Sin responsable')}</span>` : ''}
       ${fecha ? `<span class="badge ${t.vencida ? 'rojo' : 'azul'}">${t.vencida ? 'Venció' : 'Para'} el ${fecha}</span>` : ''}
-      <button class="btn small" style="margin-left:auto;background:#16a34a;" onclick="pendienteHecho(${t.id})">✅ Hecho</button>
+      ${t.clase === 'seguimiento' ? `<span class="badge gris" title="Se cierra solo cuando la aseguradora autoriza">🔄 Se cierra solo</span>` : ''}
+      <span style="margin-left:auto;display:flex;gap:6px;">
+        ${t.clase === 'seguimiento' ? `<button class="btn small" onclick="pendienteActualizar(${t.id})">📝 Actualizar</button>` : ''}
+        ${t.clase !== 'seguimiento' || ['admin','jefe'].includes(currentUser.rol) ? `<button class="btn small" style="background:#16a34a;" onclick="pendienteHecho(${t.id})">✅ Hecho</button>` : ''}
+      </span>
     </div></div>`;
 }
 async function bloqueMisPendientes(){
   if(!currentUser || currentUser.rol === 'tecnico') return '';
   let mias = [], equipo = [];
   try{ mias = await api('GET', '/api/tareas/mias'); }catch(e){ return ''; }
-  if(['admin','jefe'].includes(currentUser.rol)){ try{ equipo = (await api('GET', '/api/tareas/equipo')).filter(t => t.responsable_id !== currentUser.id); }catch(e){} }
+  let hechos = [];
+  if(['admin','jefe'].includes(currentUser.rol)){ try{ equipo = (await api('GET', '/api/tareas/equipo')).filter(t => t.responsable_id !== currentUser.id); }catch(e){}
+    try{ hechos = await api('GET', '/api/tareas/equipo/hechos'); }catch(e){} }
   let html = seccionInicio('mis-pendientes', '📌 Mis pendientes', 'Te llega un recordatorio diario hasta que lo marques como hecho.', mias, t => filaPendiente(t, false), { max: 8 });
   if(equipo.length){
     const porPersona = {};
@@ -1710,11 +1717,39 @@ async function bloqueMisPendientes(){
       ${Object.keys(porPersona).sort().map(n => `<div style="margin-top:10px;font-weight:700;">${esc(n)} <span class="badge gris">${porPersona[n].length}</span></div>${porPersona[n].map(t => filaPendiente(t, false)).join('')}`).join('')}
     </details>`;
   }
+  // 10-dic-2026: lo que se cerró hoy, con el comentario de quien lo hizo o el motivo del cierre automático.
+  if(hechos.length){
+    html += `<details id="sec-pend-hechos" style="margin-top:14px;"><summary style="cursor:pointer;font-weight:700;font-size:17px;">✅ Hechos hoy <span class="badge verde">${hechos.length}</span></summary>
+      ${hechos.map(h => `<div class="card" style="text-align:left;padding:10px 12px;margin:6px 0;">
+        <div class="subtle link" style="font-size:13px;cursor:pointer;" onclick="goSiniestro(${h.siniestro_id})">${esc([h.vehiculo, h.placas, h.numero].filter(Boolean).join(' · '))}</div>
+        <div style="margin:2px 0 4px;color:#64748b;text-decoration:line-through;">${esc(h.descripcion || '')}</div>
+        <div>${h.cierre_auto ? `🤖 Se cerró solo: ${esc(h.cierre_auto)}` : `💬 <b>${esc(h.completado_por_nombre || h.responsable_nombre || '')}:</b> ${esc(h.comentario_cierre)}`}</div></div>`).join('')}
+    </details>`;
+  }
   return html ? `<div style="margin-bottom:8px;">${html}</div>` : '';
 }
-async function pendienteHecho(id){
-  try{ await api('PATCH', '/api/tareas/' + id, { estado:'completada' }); toast('Listo, marcado como hecho.', 'success'); render(); }
-  catch(e){ toast(e.message, 'error'); }
+// 10-dic-2026. Roberto: "Necesito los comentarios y que el sistema lo revise solo". Hecho pide qué se hizo (lo ve
+// Roberto); los seguimientos se Actualizan y se cierran solos cuando la aseguradora autoriza (server/tareasAuto.js).
+function pendienteHecho(id){
+  showModal(`<h3 style="margin-top:0;">✅ ¿Qué hiciste?</h3>
+    <p class="subtle" style="margin:0 0 6px;">Roberto lo ve con tu comentario.</p>
+    <div class="field"><textarea id="ph_com" rows="3" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Mandé el correo con la carta diagnóstico a las 10:30"></textarea></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="pendienteHechoGuardar(${id})">Guardar</button></div>`);
+}
+async function pendienteHechoGuardar(id){
+  try{ await api('POST', `/api/tareas/${id}/hecho`, { comentario: (document.getElementById('ph_com') || {}).value || '' }); closeModal(); toast('Listo, marcado como hecho.', 'success'); render(); }
+  catch(e){}
+}
+function pendienteActualizar(id){
+  showModal(`<h3 style="margin-top:0;">📝 Actualizar seguimiento</h3>
+    <p class="subtle" style="margin:0 0 6px;">Escribe qué te dijo la aseguradora o qué hiciste. Se te vuelve a recordar el siguiente día hábil (o la fecha que pongas) y se cierra solo cuando autoricen.</p>
+    <div class="field"><textarea id="pa_txt" rows="3" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Hablé con el valuador, dice que hoy en la tarde lo autoriza"></textarea></div>
+    <div class="field"><label>Volver a revisar el (opcional)</label><input id="pa_fecha" type="date"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="pendienteActualizarGuardar(${id})">Guardar</button></div>`);
+}
+async function pendienteActualizarGuardar(id){
+  try{ await api('POST', `/api/tareas/${id}/actualizar`, { texto: (document.getElementById('pa_txt') || {}).value || '', fecha_limite: (document.getElementById('pa_fecha') || {}).value || '' }); closeModal(); toast('Seguimiento actualizado.', 'success'); render(); }
+  catch(e){}
 }
 
 function seccionInicio(id, titulo, ayuda, items, renderItem, { max = 10, cerrada = false } = {}){

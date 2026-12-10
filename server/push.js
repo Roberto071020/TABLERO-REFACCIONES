@@ -350,6 +350,8 @@ async function barrido(db, { enviar = enviarReal, ahora = new Date() } = {}){
   corriendo = true;
   const resultado = { usuarios: 0, avisos: 0 };
   try{
+    // 10-dic-2026: antes de recordar, se cierran solos los pendientes que ya se cumplieron (ver server/tareasAuto.js).
+    try{ require('./tareasAuto').revisarCierres(db); }catch(e){ console.error('[push] cierres', e && e.message); }
     const usuarios = db.prepare(`SELECT DISTINCT u.id, u.rol FROM usuarios u JOIN push_suscripciones p ON p.usuario_id = u.id WHERE u.activo = 1`).all();
     const porRol = {}; // la misma lista sirve para todos los usuarios del mismo rol en este barrido
     for(const u of usuarios){

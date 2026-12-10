@@ -1,0 +1,98 @@
+// ===================== Pendientes: comentario al cerrar y cierre automático (10-dic-2026) =====================
+// Orlando: "¿si le pongo HECHO a esto, te afecta a ti también? ... no quiero darle hecho y que lo pierdas de vista".
+// Roberto: "Necesito los comentarios y que el sistema lo revise solo".
+//   - "Hecho" pide escribir qué se hizo; Roberto lo ve en "Hechos hoy" con el comentario.
+//   - Los "Seguimiento con <aseguradora>" no se cierran a mano: se ACTUALIZAN (qué dijo la aseguradora) y pasan al
+//     siguiente día hábil, hasta que la unidad cambia en el tablero.
+//   - El sistema los cierra solo cuando la unidad cambia DESPUÉS de crear el pendiente:
+//       seguimiento -> la unidad quedó autorizada, pérdida total o archivada;
+//       fecha (Beto) -> se puso fecha de entrega;
+//       entrega (Alejandra) -> se registró la entrega;
+//       piezas (Daniela) -> ya no le falta ninguna pieza por recibir y recibió alguna después del pendiente.
+
+function asegurar(db){
+  const cols = db.prepare('PRAGMA table_info(tareas)').all().map(c => c.name);
+  if(!cols.includes('comentario_cierre')) db.exec('ALTER TABLE tareas ADD COLUMN comentario_cierre TEXT');
+  if(!cols.includes('cierre_auto')) db.exec('ALTER TABLE tareas ADD COLUMN cierre_auto TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS tareas_notas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tarea_id INTEGER NOT NULL,
+    texto TEXT NOT NULL,
+    usuario_id INTEGER,
+    usuario_nombre TEXT,
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+}
+
+// Qué clase de pendiente es (por su texto y por quién lo tiene).
+function claseTarea(t){
+  const d = String(t.descripcion || ''), rol = t.responsable_rol || '';
+  if(/^\s*seguimiento con/i.test(d)) return 'seguimiento';
+  if(rol === 'beto' && /fecha de entrega|fecha nueva/i.test(d)) return 'fecha';
+  if(rol === 'atencion_cliente' && /se entregó|registrar la entrega|registrarla|sin fecha de entrega/i.test(d)) return 'entrega';
+  if(rol === 'operativo' && /recib|reclam|pedido|piezas/i.test(d)) return 'piezas';
+  return 'accion';
+}
+
+const PIEZA_LISTA = ['Recibida físicamente', 'Cancelada', 'Devuelta'];
+// ¿La unidad cambió después de crear el pendiente? Regresa el motivo del cierre o null.
+function motivoCierre(db, t){
+  const clase = claseTarea(t);
+  const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(t.siniestro_id);
+  if(!s) return null;
+  const desde = String(t.creado_en || '').replace('T', ' ').slice(0, 19);
+  const cambio = campo => db.prepare(`SELECT valor_nuevo, fecha FROM auditoria WHERE entidad_tipo='siniestro' AND entidad_id=? AND campo=? AND fecha > ? ORDER BY id DESC LIMIT 1`).get(s.id, campo, desde);
+  if(clase === 'seguimiento'){
+    const pt = cambio('estatus_general') || cambio('archivado');
+    if(s.archivado && pt) return 'la unidad quedó como pérdida total o archivada';
+    const a = cambio('estado_autorizacion');
+    if(s.estado_autorizacion === 'autorizada' && a && a.valor_nuevo === 'autorizada') return 'la aseguradora autorizó la unidad';
+    return null;
+  }
+  if(clase === 'fecha'){
+    const f = cambio('fecha_entrega_prevista');
+    if(s.fecha_entrega_prevista && f) return `se puso fecha de entrega (${String(s.fecha_entrega_prevista).slice(0, 10).split('-').reverse().join('/')})`;
+    return null;
+  }
+  if(clase === 'entrega'){
+    if(s.fecha_entrega_real) return `se registró la entrega (${String(s.fecha_entrega_real).slice(0, 10).split('-').reverse().join('/')})`;
+    return null;
+  }
+  if(clase === 'piezas'){
+    const r = db.prepare(`SELECT COUNT(*) total,
+        SUM(CASE WHEN pz.estatus NOT IN (${PIEZA_LISTA.map(() => '?').join(',')}) THEN 1 ELSE 0 END) faltan,
+        SUM(CASE WHEN pz.estatus = 'Recibida físicamente' AND substr(COALESCE(pz.fecha_recepcion,''),1,10) >= ? THEN 1 ELSE 0 END) nuevas
+      FROM piezas pz JOIN pedidos p ON p.id = pz.pedido_id WHERE p.siniestro_id = ?`).get(...PIEZA_LISTA, desde.slice(0, 10), s.id);
+    if(r && r.total > 0 && !r.faltan && r.nuevas > 0) return 'ya se recibieron todas las piezas';
+    return null;
+  }
+  return null;
+}
+
+// Revisa los pendientes abiertos y cierra solos los que ya se cumplieron. Regresa cuántos cerró.
+function revisarCierres(db){
+  asegurar(db);
+  const abiertas = db.prepare(`SELECT t.*, u.rol AS responsable_rol FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id
+    WHERE t.estado IN ('pendiente','en_proceso')`).all();
+  let n = 0;
+  const cerrar = db.prepare(`UPDATE tareas SET estado='completada', completado_en=?, completado_por=NULL, cierre_auto=? WHERE id=?`);
+  for(const t of abiertas){
+    if(claseTarea(t) === 'accion') continue;
+    let m = null;
+    try{ m = motivoCierre(db, t); }catch(e){ continue; }
+    if(!m) continue;
+    cerrar.run(new Date().toISOString(), m, t.id);
+    try{ db.prepare(`INSERT INTO auditoria (entidad_tipo, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_nombre) VALUES ('tarea', ?, 'cierre_automatico', 'estado', ?, 'completada', 'sistema')`).run(t.id, t.estado); }catch(e){}
+    n++;
+  }
+  return n;
+}
+
+// Siguiente día hábil (lun-vie) en hora de México, en AAAA-MM-DD.
+function siguienteDiaHabil(desde = new Date()){
+  const d = new Date(new Intl.DateTimeFormat('en-CA', { timeZone:'America/Mexico_City', year:'numeric', month:'2-digit', day:'2-digit' }).format(desde) + 'T12:00:00Z');
+  do{ d.setUTCDate(d.getUTCDate() + 1); }while([0, 6].includes(d.getUTCDay()));
+  return d.toISOString().slice(0, 10);
+}
+
+module.exports = { asegurar, claseTarea, motivoCierre, revisarCierres, siguienteDiaHabil };
