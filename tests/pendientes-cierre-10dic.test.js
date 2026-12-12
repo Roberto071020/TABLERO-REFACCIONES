@@ -105,3 +105,22 @@ test('siguiente día hábil se salta el fin de semana', () => {
   assert.equal(TA.siguienteDiaHabil(new Date('2026-12-11T16:00:00Z')), '2026-12-14'); // viernes -> lunes
   assert.equal(TA.siguienteDiaHabil(new Date('2026-12-10T16:00:00Z')), '2026-12-11');
 });
+
+// 12-dic-2026. Alejandra: avisos de unidades ya entregadas o No reparar seguían en su tablero.
+test('cualquier pendiente se cierra solo si la unidad se entregó o se archivó después; los posteriores siguen', () => {
+  const ale = uid('alejandra@serviciocristian.mx');
+  const g = nuevaUnidad('G1'); const tg = tarea(g, ale, 'Enviar mensaje inicial: explicar el proceso y confirmar datos de recepción con el cliente.', '2026-09-10 10:00:00');
+  db.prepare("UPDATE siniestros SET fecha_entrega_real='2026-10-02' WHERE id=?").run(g);
+  const gar = tarea(g, ale, 'Garantía: citar al cliente para el reingreso.', '2026-12-05 10:00:00'); // después de la entrega
+  const h = nuevaUnidad('H2'); const th = tarea(h, ale, 'Enviar mensaje inicial: explicar el proceso.', '2026-11-20 10:00:00');
+  db.prepare("UPDATE siniestros SET archivado=1, estatus_general='No reparar', no_reparar_en='2026-11-27 17:20:31' WHERE id=?").run(h);
+  const pt = nuevaUnidad('P2'); db.prepare("UPDATE siniestros SET archivado=1, estatus_general='Pérdida total' WHERE id=?").run(pt);
+  audit(pt, 'archivado', '1', '2026-12-09 19:00:00');
+  const tpt = tarea(pt, ale, 'Pérdida total: coordinar el retiro de la unidad.', '2026-12-09 19:30:00');
+  TA.revisarCierres(db);
+  const est = id => db.prepare('SELECT estado, cierre_auto FROM tareas WHERE id=?').get(id);
+  assert.equal(est(tg).estado, 'completada'); assert.match(est(tg).cierre_auto, /se entregó el 02\/10\/2026/);
+  assert.equal(est(gar).estado, 'pendiente', 'la garantía es posterior a la entrega');
+  assert.equal(est(th).estado, 'completada'); assert.match(est(th).cierre_auto, /No reparar/);
+  assert.equal(est(tpt).estado, 'pendiente', 'el retiro de la PT es posterior');
+});

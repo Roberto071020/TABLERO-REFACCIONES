@@ -35,11 +35,30 @@ function claseTarea(t){
 }
 
 const PIEZA_LISTA = ['Recibida físicamente', 'Cancelada', 'Devuelta'];
+
+// 12-dic-2026. Alejandra (correo "SINIESTROS EN TABLERO"): "son los siniestros que me aparecen en mi tablero, algunos
+// ya entregados" -> avisos viejos ("Enviar mensaje inicial" de septiembre, unidades No reparar/PT) seguían abiertos.
+// Cualquier pendiente se cierra solo si la unidad se entregó o se archivó (No reparar, pérdida total, cancelada)
+// DESPUÉS de crear el pendiente. Los que se crean después (garantía, retiro de una PT) siguen abiertos.
+function motivoUnidadCerrada(db, t, s){
+  const desde = String(t.creado_en || '').replace('T', ' ').slice(0, 19);
+  if(s.fecha_entrega_real && String(s.fecha_entrega_real).slice(0, 10) >= desde.slice(0, 10))
+    return `la unidad se entregó el ${String(s.fecha_entrega_real).slice(0, 10).split('-').reverse().join('/')}`;
+  if(s.archivado){
+    const ev = db.prepare(`SELECT MAX(fecha) f FROM auditoria WHERE entidad_tipo='siniestro' AND entidad_id=? AND campo IN ('archivado','estatus_general')`).get(s.id);
+    const cuando = [ev && ev.f, s.no_reparar_en].filter(Boolean).sort().pop();
+    if(!cuando || String(cuando).replace('T', ' ').slice(0, 19) > desde)
+      return `la unidad ya no está activa (${s.estatus_general || 'archivada'})`;
+  }
+  return null;
+}
 // ¿La unidad cambió después de crear el pendiente? Regresa el motivo del cierre o null.
 function motivoCierre(db, t){
   const clase = claseTarea(t);
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(t.siniestro_id);
   if(!s) return null;
+  const general = motivoUnidadCerrada(db, t, s); // 12-dic-2026
+  if(general) return general;
   const desde = String(t.creado_en || '').replace('T', ' ').slice(0, 19);
   const cambio = campo => db.prepare(`SELECT valor_nuevo, fecha FROM auditoria WHERE entidad_tipo='siniestro' AND entidad_id=? AND campo=? AND fecha > ? ORDER BY id DESC LIMIT 1`).get(s.id, campo, desde);
   if(clase === 'seguimiento'){
@@ -77,7 +96,6 @@ function revisarCierres(db){
   let n = 0;
   const cerrar = db.prepare(`UPDATE tareas SET estado='completada', completado_en=?, completado_por=NULL, cierre_auto=? WHERE id=?`);
   for(const t of abiertas){
-    if(claseTarea(t) === 'accion') continue;
     let m = null;
     try{ m = motivoCierre(db, t); }catch(e){ continue; }
     if(!m) continue;
