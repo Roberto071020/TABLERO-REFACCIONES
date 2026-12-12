@@ -311,6 +311,7 @@ const TABS = [
   {k:'pendientes-hoy', label:'Pendientes de hoy', roles:['atencion_cliente','admin','jefe']},
   // 18-nov-2026 (Roberto): unidades entregadas con algo pendiente (vale). Toda la oficina y Beto las pueden cerrar.
   {k:'particulares', label:'Particulares', roles:['beto','atencion_cliente','operativo','admin','jefe']}, // 24-nov-2026
+  {k:'agenda', label:'📅 Agenda de revisiones', roles:['orlando','atencion_cliente','admin','jefe']}, // 12-dic-2026
   {k:'vales', label:'Entregadas con pendiente', roles:['atencion_cliente','operativo','orlando','vanessa','beto','admin','jefe']},
   {k:'kanban', label:'Kanban', roles:['operativo','admin','jefe']},
   {k:'autosurtidos', label:'Autosurtidos', roles:['operativo','admin','jefe']},
@@ -434,6 +435,7 @@ async function render(){
     else if(state.view==='pendientes-hoy') app.innerHTML = await viewPendientesHoy();
     else if(state.view==='vales') app.innerHTML = await viewVales();
     else if(state.view==='particulares') app.innerHTML = await viewParticulares();
+    else if(state.view==='agenda') app.innerHTML = await viewAgenda(); // 12-dic-2026
     // 3-dic-2026: Daniela desde casa (15-31 dic): Beto y Ale revisan piezas; Dani atiende los avisos a clientes.
     else if(state.view==='revision-piezas') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewRevisionPiezas(null);
     else if(state.view==='clientes-ale') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewInicioAlejandra();
@@ -1680,6 +1682,163 @@ function irASeccionInicio(id){
   else toast('No hay pendientes de este tipo.', 'success');
 }
 const INI_VER_TODO = {};
+/* ===================== Agenda de revisiones (12-dic-2026) =====================
+   Orlando: "me las traslapa una con otra ... a veces solo me avisa cuando ya está el carro aquí". Roberto: sábado de 9 a
+   12; caben dos por hora (25-30 min) salvo daño fuerte; para tránsito no siempre hay todos los datos. Ver
+   server/agendaRevisiones.js. Orlando, Alejandra (y Roberto) agendan; Orlando también las de piso (grúa). */
+let AG_DESDE = null, AG_DATA = null;
+const AG_DIAS = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+const agFecha = f => { const d = new Date(f + 'T12:00:00Z'); return `${AG_DIAS[d.getUTCDay()]} ${f.slice(8,10)}/${f.slice(5,7)}`; };
+const agHora = h => { const [a, b] = h.split(':').map(Number); return `${a > 12 ? a - 12 : a}:${String(b).padStart(2,'0')} ${a >= 12 ? 'pm' : 'am'}`; };
+const AG_ESTADO = { agendada:['azul','Agendada'], llego:['verde','✅ Llegó'], no_llego:['rojo','No llegó'] };
+async function bloqueRevisionesHoy(){
+  if(!currentUser || !['orlando','atencion_cliente'].includes(currentUser.rol)) return '';
+  let d; try{ d = await api('GET', '/api/agenda-revisiones?dias=1', null, { silent:true }); }catch(e){ return ''; }
+  const dia = (d.dias || []).find(x => x.fecha === d.hoy);
+  const citas = dia ? dia.citas.filter(c => c.estado === 'agendada' || c.estado === 'llego') : [];
+  return seccionInicio('rev-hoy', '📅 Revisiones de hoy', 'Toca para ver la agenda completa.', citas,
+    c => `<div class="card" style="text-align:left;padding:8px 12px;margin:6px 0;cursor:pointer;" onclick="state.view='agenda';render();">
+      <b>${agHora(c.hora)}</b>${c.duracion >= 60 ? ' <span class="badge ambar">Daño fuerte</span>' : ''} · ${esc(c.vehiculo || '')} ${c.cliente_nombre ? '· ' + esc(c.cliente_nombre) : ''}
+      <span class="badge ${AG_ESTADO[c.estado][0]}">${AG_ESTADO[c.estado][1]}</span></div>`);
+}
+async function viewAgenda(){
+  const q = AG_DESDE ? `?desde=${AG_DESDE}&dias=6` : '?dias=6';
+  AG_DATA = await api('GET', '/api/agenda-revisiones' + q);
+  const d = AG_DATA, dias = d.dias || [];
+  const mover = n => { const base = new Date(((dias[0] && dias[0].fecha) || d.hoy) + 'T12:00:00Z'); base.setUTCDate(base.getUTCDate() + n); return base.toISOString().slice(0, 10); };
+  const piso = d.piso_sin_agenda || [];
+  return `<div class="section" style="padding:14px;">
+    <h2 style="margin:0 0 4px;">📅 Agenda de revisiones</h2>
+    <p class="subtle" style="margin:0 0 10px;">Lunes a viernes 10 a 2 y 3 a 5 · sábado 9 a 12. Dos por hora (media hora cada una); un daño fuerte ocupa la hora completa. Los horarios ocupados no se pueden usar.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <button class="btn small secondary" onclick="AG_DESDE='${mover(-7)}';render();">◀ Semana anterior</button>
+      <button class="btn small secondary" onclick="AG_DESDE=null;render();">Hoy</button>
+      <button class="btn small secondary" onclick="AG_DESDE='${mover(7)}';render();">Semana siguiente ▶</button>
+      <button class="btn small" style="margin-left:auto;" onclick="agNueva('transito')">➕ Agendar revisión</button>
+    </div>
+    ${piso.length ? `<details id="ag-piso" ${secEstado('ag-piso') === false ? '' : 'open'} ontoggle="secGuardar('ag-piso', this.open)" style="margin:6px 0 14px;"><summary style="cursor:pointer;font-weight:700;">🏭 En piso sin revisión agendada <span class="badge gris">${piso.length}</span></summary>
+      ${piso.map(u => `<div class="card" style="text-align:left;padding:8px 12px;margin:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span>${esc([u.vehiculo, u.placas, u.aseguradora, u.numero].filter(Boolean).join(' · '))}${u.fecha_ingreso ? ` <span class="subtle">· ingresó ${fechaCorta(u.fecha_ingreso)}</span>` : ''}</span>
+        <button class="btn small" style="margin-left:auto;" onclick="agNueva('piso', ${u.id})">Agendar</button></div>`).join('')}</details>` : ''}
+    ${dias.map(agDia).join('')}
+  </div>`;
+}
+function agDia(dia){
+  const citaDe = id => dia.citas.find(c => c.id === id);
+  const sueltas = dia.citas.filter(c => c.estado === 'no_llego');
+  return `<div class="card" style="text-align:left;padding:10px 12px;margin:10px 0;${dia.fecha === AG_DATA.hoy ? 'border:2px solid #2563eb;' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b style="font-size:17px;">${agFecha(dia.fecha)}${dia.fecha === AG_DATA.hoy ? ' · hoy' : ''}</b>
+      <span class="badge ${dia.libres ? 'verde' : 'gris'}">${dia.libres} libre(s)</span></div>
+    ${dia.horarios.map(h => {
+      if(h.continua) return `<div style="display:flex;gap:10px;padding:4px 0;border-top:1px solid #e5e7eb;opacity:.6;"><span style="width:78px;flex:none;white-space:nowrap;font-weight:600;">${agHora(h.hora)}</span><span class="subtle">↳ sigue el daño fuerte</span></div>`;
+      const c = h.cita_id ? citaDe(h.cita_id) : null;
+      if(c) return `<div style="display:flex;gap:10px;padding:6px 0;border-top:1px solid #e5e7eb;"><span style="width:78px;flex:none;white-space:nowrap;font-weight:600;">${agHora(h.hora)}</span><div style="flex:1;">${agCita(c)}</div></div>`;
+      return `<div style="display:flex;gap:10px;padding:4px 0;border-top:1px solid #e5e7eb;align-items:center;"><span style="width:78px;flex:none;white-space:nowrap;font-weight:600;color:#64748b;">${agHora(h.hora)}</span>
+        ${h.pasada ? '<span class="subtle">—</span>' : `<button class="btn small ghost" onclick="agNueva('transito', null, '${dia.fecha}', '${h.hora}')">+ Libre</button>`}</div>`;
+    }).join('')}
+    ${sueltas.length ? `<div style="margin-top:8px;"><b>No llegaron</b>${sueltas.map(c => `<div style="margin:4px 0;">${agHora(c.hora)} · ${agCita(c)}</div>`).join('')}</div>` : ''}
+  </div>`;
+}
+function agCita(c){
+  const tel = String(c.cliente_telefono || '').replace(/\D/g, '');
+  const b = (txt, accion, cls = 'btn small') => `<button class="${cls}" onclick="agAccion(${c.id}, '${accion}')">${txt}</button>`;
+  return `<div><b>${esc(c.vehiculo || 'Sin vehículo')}</b>${c.placas ? ' · ' + esc(c.placas) : ''} <span class="badge ${c.tipo === 'piso' ? 'gris' : 'azul'}">${c.tipo === 'piso' ? 'Piso' : 'Tránsito'}</span>
+      ${c.duracion >= 60 ? '<span class="badge ambar">Daño fuerte · 1 h</span>' : ''} <span class="badge ${(AG_ESTADO[c.estado] || ['gris'])[0]}">${(AG_ESTADO[c.estado] || ['', c.estado])[1]}</span></div>
+    <div class="subtle" style="font-size:13px;">${[c.cliente_nombre, tel ? `<a href="tel:${tel}">${esc(c.cliente_telefono)}</a>` : '', c.aseguradora, c.numero_siniestro].filter(Boolean).map(x => x.startsWith('<a') ? x : esc(x)).join(' · ')}
+      ${c.creado_por_nombre ? ` · agendó ${esc(String(c.creado_por_nombre).split(' ')[0])}` : ''}</div>
+    ${c.notas ? `<div class="subtle" style="font-size:13px;">📝 ${esc(c.notas)}</div>` : ''}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+      ${c.estado === 'agendada' ? b('🚗 Llegó', 'llego') + b('No llegó', 'no_llego', 'btn small secondary') : ''}
+      ${['agendada','no_llego'].includes(c.estado) ? `<button class="btn small secondary" onclick="agMover(${c.id})">Mover</button>` + b('Cancelar', 'cancelar', 'btn small ghost') : ''}
+      ${!c.siniestro_id ? `<button class="btn small ghost" onclick="agLigar(${c.id})">🔗 Ligar a la unidad</button>` : `<button class="btn small ghost" onclick="goSiniestro(${c.siniestro_id})">Ver unidad</button>`}
+    </div>`;
+}
+function agOpcionesHorario(fecha, duracion, excepto){
+  const dia = (AG_DATA.dias || []).find(x => x.fecha === fecha); if(!dia) return '';
+  const libre = h => h && !h.pasada && !(h.ocupado && h.cita_id !== excepto);
+  const mas30 = t => { const m = Number(t.slice(0,2)) * 60 + Number(t.slice(3)) + 30; return `${String(Math.floor(m / 60)).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}`; };
+  const op = dia.horarios.filter(h => libre(h) && (duracion < 60 || libre(dia.horarios.find(x => x.hora === mas30(h.hora)))))
+    .map(h => `<option value="${h.hora}">${agHora(h.hora)}</option>`).join('');
+  return op || '<option value="">Sin horarios libres</option>';
+}
+function agNueva(tipo, siniestroId, fecha, hora){
+  const dias = (AG_DATA && AG_DATA.dias) || [];
+  const f0 = fecha || (dias.find(d => d.libres) || dias[0] || {}).fecha;
+  const u = siniestroId ? (AG_DATA.piso_sin_agenda || []).find(x => x.id === siniestroId) : null;
+  showModal(`<h3 style="margin-top:0;">📅 Agendar revisión</h3>
+    <div class="field"><label>¿Dónde está la unidad?</label><select id="ag_tipo" onchange="agNueva(this.value, null, document.getElementById('ag_fecha').value)">
+      <option value="transito" ${tipo !== 'piso' ? 'selected' : ''}>En tránsito (el cliente la trae)</option><option value="piso" ${tipo === 'piso' ? 'selected' : ''}>En piso (grúa)</option></select></div>
+    ${tipo === 'piso' ? `<div class="field"><label>Unidad</label><select id="ag_sid">${(AG_DATA.piso_sin_agenda || []).map(x => `<option value="${x.id}" ${u && u.id === x.id ? 'selected' : ''}>${esc([x.vehiculo, x.placas, x.numero].filter(Boolean).join(' · '))}</option>`).join('') || '<option value="">No hay unidades en piso sin agendar</option>'}</select></div>`
+    : `<p class="subtle" style="margin:0 0 6px;">Basta nombre, teléfono y vehículo. Lo demás se completa cuando llegue.</p>
+      <div class="field"><label>Buscar unidad ya registrada (opcional)</label><input id="ag_buscar" placeholder="Siniestro, placas o vehículo" oninput="agBuscar(this.value)"><div id="ag_res"></div><input type="hidden" id="ag_sid"></div>
+      <div class="field"><label>Nombre del cliente</label><input id="ag_nombre"></div>
+      <div class="field"><label>Teléfono</label><input id="ag_tel" type="tel" inputmode="tel"></div>
+      <div class="field"><label>Vehículo</label><input id="ag_veh" placeholder="Aveo 2018 plata"></div>
+      <div class="field"><label>Aseguradora (opcional)</label><input id="ag_aseg"></div>
+      <div class="field"><label>Siniestro (opcional)</label><input id="ag_num"></div>`}
+    <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600;"><input type="checkbox" style="width:22px;height:22px;flex:none;" id="ag_fuerte" onchange="agRefrescarHoras()"> Daño fuerte (ocupa la hora completa)</label></div>
+    <div class="field"><label>Día</label><select id="ag_fecha" onchange="agRefrescarHoras()">${dias.map(d => `<option value="${d.fecha}" ${d.fecha === f0 ? 'selected' : ''}>${agFecha(d.fecha)} (${d.libres} libres)</option>`).join('')}</select></div>
+    <div class="field"><label>Hora</label><select id="ag_hora">${agOpcionesHorario(f0, 30)}</select></div>
+    <div class="field"><label>Notas (opcional)</label><input id="ag_notas"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="agGuardar()">Agendar</button></div>`);
+  if(hora){ const sel = document.getElementById('ag_hora'); if(sel) sel.value = hora; }
+}
+function agRefrescarHoras(excepto){
+  const f = (document.getElementById('ag_fecha') || {}).value, dur = (document.getElementById('ag_fuerte') || {}).checked ? 60 : 30;
+  const sel = document.getElementById('ag_hora'); if(sel) sel.innerHTML = agOpcionesHorario(f, dur, excepto);
+}
+let AG_BUSCAR_T = null;
+function agBuscar(q){
+  clearTimeout(AG_BUSCAR_T);
+  AG_BUSCAR_T = setTimeout(async () => {
+    const caja = document.getElementById('ag_res'); if(!caja) return;
+    if(String(q).trim().length < 3){ caja.innerHTML = ''; return; }
+    let l = []; try{ l = await api('GET', '/api/agenda-revisiones/buscar?q=' + encodeURIComponent(q), null, { silent:true }); }catch(e){}
+    caja.innerHTML = l.map(x => `<div class="card" style="padding:6px 10px;margin:4px 0;cursor:pointer;text-align:left;" onclick='agElegir(${JSON.stringify({ id:x.id, v:x.vehiculo || "", n:x.cliente_nombre || "", t:x.cliente_telefono || "", a:x.aseguradora || "", s:x.numero || "" }).replace(/'/g, "&#39;")})'>${esc([x.vehiculo, x.placas, x.aseguradora, x.numero].filter(Boolean).join(' · '))}</div>`).join('') || '<div class="subtle">Sin resultados</div>';
+  }, 300);
+}
+function agElegir(x){
+  const set = (id, v) => { const el = document.getElementById(id); if(el && v) el.value = v; };
+  set('ag_sid', x.id); set('ag_veh', x.v); set('ag_nombre', x.n); set('ag_tel', x.t); set('ag_aseg', x.a); set('ag_num', x.s);
+  const caja = document.getElementById('ag_res'); if(caja) caja.innerHTML = `<div class="subtle">🔗 Ligada a ${esc(x.v || x.s)}</div>`;
+}
+async function agGuardar(){
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const body = { tipo: v('ag_tipo'), siniestro_id: v('ag_sid') || null, cliente_nombre: v('ag_nombre'), cliente_telefono: v('ag_tel'), vehiculo: v('ag_veh'),
+    aseguradora: v('ag_aseg'), numero_siniestro: v('ag_num'), notas: v('ag_notas'), fecha: v('ag_fecha'), hora: v('ag_hora'), duracion: (document.getElementById('ag_fuerte') || {}).checked ? 60 : 30 };
+  try{ await api('POST', '/api/agenda-revisiones', body); closeModal(); toast('Revisión agendada.', 'success'); render(); }catch(e){}
+}
+async function agAccion(id, accion){
+  const txt = { cancelar:'¿Cancelar esta cita?', no_llego:'¿Marcar que no llegó?' }[accion];
+  if(txt && !confirm(txt)) return;
+  try{ await api('POST', `/api/agenda-revisiones/${id}/accion`, { accion }); toast(accion === 'llego' ? 'Listo, Orlando ya tiene el aviso.' : 'Listo.', 'success'); render(); }catch(e){}
+}
+function agMover(id){
+  const dias = (AG_DATA && AG_DATA.dias) || [];
+  let c = null; dias.forEach(d => d.citas.forEach(x => { if(x.id === id) c = x; }));
+  if(!c) return;
+  showModal(`<h3 style="margin-top:0;">Mover revisión</h3><p>${esc(c.vehiculo || '')} ${c.cliente_nombre ? '· ' + esc(c.cliente_nombre) : ''}</p>
+    <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600;"><input type="checkbox" style="width:22px;height:22px;flex:none;" id="ag_fuerte" ${c.duracion >= 60 ? 'checked' : ''} onchange="agRefrescarHoras(${id})"> Daño fuerte (ocupa la hora completa)</label></div>
+    <div class="field"><label>Día</label><select id="ag_fecha" onchange="agRefrescarHoras(${id})">${dias.map(d => `<option value="${d.fecha}" ${d.fecha === c.fecha ? 'selected' : ''}>${agFecha(d.fecha)}</option>`).join('')}</select></div>
+    <div class="field"><label>Hora</label><select id="ag_hora"></select></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="agGuardarMover(${id})">Guardar</button></div>`);
+  agRefrescarHoras(id);
+}
+async function agGuardarMover(id){
+  const v = x => (document.getElementById(x) || {}).value || '';
+  try{ await api('POST', `/api/agenda-revisiones/${id}/accion`, { accion:'reprogramar', fecha: v('ag_fecha'), hora: v('ag_hora'), duracion: (document.getElementById('ag_fuerte') || {}).checked ? 60 : 30 }); closeModal(); toast('Revisión movida.', 'success'); render(); }catch(e){}
+}
+function agLigar(id){
+  showModal(`<h3 style="margin-top:0;">🔗 Ligar a la unidad</h3><p class="subtle">Cuando ya esté dada de alta, búscala por siniestro, placas o vehículo.</p>
+    <div class="field"><input id="ag_buscar" oninput="agBuscar(this.value)" placeholder="Siniestro, placas o vehículo"><div id="ag_res"></div><input type="hidden" id="ag_sid"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="agGuardarLigar(${id})">Ligar</button></div>`);
+}
+async function agGuardarLigar(id){
+  const sid = (document.getElementById('ag_sid') || {}).value;
+  if(!sid){ toast('Elige la unidad de la lista.', 'error'); return; }
+  try{ await api('POST', `/api/agenda-revisiones/${id}/accion`, { accion:'vincular', siniestro_id: sid }); closeModal(); toast('Cita ligada a la unidad.', 'success'); render(); }catch(e){}
+}
+
 /* ===================== Mis pendientes (9-dic-2026) =====================
    Roberto: "todo lo pendiente se le debe recordar diario a la persona responsable mediante el tablero".
    Hasta arriba del inicio de cada quien: sus tareas abiertas (vencidas en rojo) con botón "Hecho". Además le llega
@@ -1703,6 +1862,7 @@ function filaPendiente(t, conNombre){
 }
 async function bloqueMisPendientes(){
   if(!currentUser || currentUser.rol === 'tecnico') return '';
+  const agendaHoy = await bloqueRevisionesHoy(); // 12-dic-2026
   let mias = [], equipo = [];
   try{ mias = await api('GET', '/api/tareas/mias'); }catch(e){ return ''; }
   let hechos = [];
@@ -1726,6 +1886,7 @@ async function bloqueMisPendientes(){
         <div>${h.cierre_auto ? `🤖 Se cerró solo: ${esc(h.cierre_auto)}` : `💬 <b>${esc(h.completado_por_nombre || h.responsable_nombre || '')}:</b> ${esc(h.comentario_cierre)}`}</div></div>`).join('')}
     </details>`;
   }
+  html = agendaHoy + html;
   return html ? `<div style="margin-bottom:8px;">${html}</div>` : '';
 }
 // 10-dic-2026. Roberto: "Necesito los comentarios y que el sistema lo revise solo". Hecho pide qué se hizo (lo ve
@@ -1758,9 +1919,13 @@ function seccionInicio(id, titulo, ayuda, items, renderItem, { max = 10, cerrada
   const cuerpo = `${ayuda ? `<p class="subtle" style="margin:0 0 6px;">${ayuda}</p>` : ''}
     ${visibles.map(renderItem).join('')}
     ${items.length > visibles.length ? `<button class="btn secondary" style="width:100%;" onclick="INI_VER_TODO['${id}']=true;render();">Ver ${items.length - visibles.length} más</button>` : ''}`;
-  if(cerrada) return `<details id="sec-${id}" style="margin-top:18px;"><summary style="cursor:pointer;font-weight:700;font-size:17px;">${titulo} <span class="badge gris">${items.length}</span></summary>${cuerpo}</details>`;
-  return `<div id="sec-${id}" style="margin-top:18px;"><h3 style="margin:0 0 2px;">${titulo} <span class="badge gris">${items.length}</span></h3>${cuerpo}</div>`;
+  // 12-dic-2026. Orlando: "que todos los apartados se puedan contraer/desplegar ... para mejor exploración". Toda
+  // sección se abre/cierra tocando su título y se recuerda cómo la dejó cada quien (en este celular o compu).
+  const est = secEstado(id), abierta = est == null ? !cerrada : est;
+  return `<details id="sec-${id}" style="margin-top:18px;" ${abierta ? 'open' : ''} ontoggle="secGuardar('${id}', this.open)"><summary style="cursor:pointer;font-weight:700;font-size:17px;">${titulo} <span class="badge gris">${items.length}</span></summary>${cuerpo}</details>`;
 }
+function secEstado(id){ try{ const m = JSON.parse(localStorage.getItem('sc-secciones') || '{}'); return id in m ? !!m[id] : null; }catch(e){ return null; } }
+function secGuardar(id, abierta){ try{ const m = JSON.parse(localStorage.getItem('sc-secciones') || '{}'); m[id] = !!abierta; localStorage.setItem('sc-secciones', JSON.stringify(m)); }catch(e){} }
 /* ===================== Por retirar del taller (27-nov-2026) =====================
    Roberto: "dejar un recordatorio para que indiquen hasta que se retire la unidad del CDR... igual con las PT para saber
    qué unidades debemos exigir sean retiradas". Pérdidas totales y "No reparar" que siguen en piso, con los días que llevan

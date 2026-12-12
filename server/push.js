@@ -278,7 +278,9 @@ function fuenteAdmin(db){
 const conPeriodoRemoto = (fuente, extra) => { const f = (db, u) => { let l = fuente(db, u); try{ if(require('./periodoRemoto').activo()) l = l.concat(extra(db, u)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
 const piezasEntregadas = db => pendientesDaniela(db).filter(a => a.clave.startsWith('rec-'));
 const avisosClientes = db => pendientesAlejandra(db).filter(a => a.clave.startsWith('lista-') || a.clave.startsWith('reing-'));
-const FUENTES = { orlando: conPatio(pendientesOrlando, P.pushOrlando), atencion_cliente: conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas),
+// 12-dic-2026: agenda de revisiones -> a Orlando le avisa la cita nueva que le agendan y cuando llega el carro.
+const conAgenda = fuente => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(require('./agendaRevisiones').pushOrlando(db)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
+const FUENTES = { orlando: conAgenda(conPatio(pendientesOrlando, P.pushOrlando)), atencion_cliente: conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas),
   operativo: conPeriodoRemoto(conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'), avisosClientes),
   beto: conPeriodoRemoto(conParticulares(fuenteBeto, 'beto'), piezasEntregadas), admin: fuenteAdmin, jefe: pendientesRoberto, tecnico: pendientesTecnico };
 
