@@ -119,12 +119,11 @@ function agendar(db, b, usuario, ahora = new Date()){
     numero_siniestro: T(b.numero_siniestro) || (s && s.numero) || '',
     notas: T(b.notas)
   };
-  // Tránsito: basta nombre, teléfono y vehículo (Roberto: los clientes llaman sin tener toda la información).
-  if(tipo === 'transito'){
-    if(!datos.cliente_nombre) throw err('Falta el nombre del cliente.');
-    if(String(datos.cliente_telefono).replace(/\D/g, '').length < 10) throw err('Falta el teléfono del cliente (10 dígitos).');
-    if(!datos.vehiculo) throw err('Falta el vehículo (marca, modelo o color).');
-  }
+  // Tránsito: ningún dato es obligatorio. Roberto (12-dic-2026): "La información que decías para agendar esta correcta,
+  // solo necesito que no sea obligatoria ya que no siempre la vamos a tener". Solo se pide algo para saber de quién es
+  // la cita (nombre, teléfono, vehículo, siniestro o una nota).
+  if(tipo === 'transito' && !sid && ![datos.cliente_nombre, datos.cliente_telefono, datos.vehiculo, datos.numero_siniestro, datos.notas].some(Boolean))
+    throw err('Escribe al menos un dato para saber de quién es la cita (nombre, teléfono, vehículo o una nota).');
   validarHorario(db, b.fecha, b.hora, duracion, null, ahora);
   const info = db.prepare(`INSERT INTO agenda_revisiones (fecha, hora, duracion, tipo, siniestro_id, cliente_nombre, cliente_telefono, vehiculo, aseguradora, numero_siniestro, notas, creado_por, creado_por_nombre, creado_por_rol)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(b.fecha, b.hora, duracion, tipo, sid, datos.cliente_nombre, datos.cliente_telefono, datos.vehiculo, datos.aseguradora, datos.numero_siniestro, datos.notas,

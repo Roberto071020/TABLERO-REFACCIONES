@@ -1769,11 +1769,11 @@ function agNueva(tipo, siniestroId, fecha, hora){
     <div class="field"><label>¿Dónde está la unidad?</label><select id="ag_tipo" onchange="agNueva(this.value, null, document.getElementById('ag_fecha').value)">
       <option value="transito" ${tipo !== 'piso' ? 'selected' : ''}>En tránsito (el cliente la trae)</option><option value="piso" ${tipo === 'piso' ? 'selected' : ''}>En piso (grúa)</option></select></div>
     ${tipo === 'piso' ? `<div class="field"><label>Unidad</label><select id="ag_sid">${(AG_DATA.piso_sin_agenda || []).map(x => `<option value="${x.id}" ${u && u.id === x.id ? 'selected' : ''}>${esc([x.vehiculo, x.placas, x.numero].filter(Boolean).join(' · '))}</option>`).join('') || '<option value="">No hay unidades en piso sin agendar</option>'}</select></div>`
-    : `<p class="subtle" style="margin:0 0 6px;">Basta nombre, teléfono y vehículo. Lo demás se completa cuando llegue.</p>
+    : `<p class="subtle" style="margin:0 0 6px;">Todo es opcional: llena lo que tengas. Con un dato basta para saber de quién es la cita.</p>
       <div class="field"><label>Buscar unidad ya registrada (opcional)</label><input id="ag_buscar" placeholder="Siniestro, placas o vehículo" oninput="agBuscar(this.value)"><div id="ag_res"></div><input type="hidden" id="ag_sid"></div>
-      <div class="field"><label>Nombre del cliente</label><input id="ag_nombre"></div>
-      <div class="field"><label>Teléfono</label><input id="ag_tel" type="tel" inputmode="tel"></div>
-      <div class="field"><label>Vehículo</label><input id="ag_veh" placeholder="Aveo 2018 plata"></div>
+      <div class="field"><label>Nombre del cliente (opcional)</label><input id="ag_nombre"></div>
+      <div class="field"><label>Teléfono (opcional)</label><input id="ag_tel" type="tel" inputmode="tel"></div>
+      <div class="field"><label>Vehículo (opcional)</label><input id="ag_veh" placeholder="Aveo 2018 plata"></div>
       <div class="field"><label>Aseguradora (opcional)</label><input id="ag_aseg"></div>
       <div class="field"><label>Siniestro (opcional)</label><input id="ag_num"></div>`}
     <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600;"><input type="checkbox" style="width:22px;height:22px;flex:none;" id="ag_fuerte" onchange="agRefrescarHoras()"> Daño fuerte (ocupa la hora completa)</label></div>

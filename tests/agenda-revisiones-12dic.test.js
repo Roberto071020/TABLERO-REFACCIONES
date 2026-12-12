@@ -45,7 +45,9 @@ test('horarios: entre semana 10-2 y 3-5 cada media hora; sábado 9 a 12; domingo
 
 test('tránsito: basta nombre, teléfono y vehículo; sin traslapes; daño fuerte ocupa la hora', async () => {
   const ale = await como('alejandra@serviciocristian.mx');
-  assert.equal((await ale('POST', '/api/agenda-revisiones', cita({ cliente_telefono:'' }))).status, 400, 'sin teléfono no');
+  assert.equal((await ale('POST', '/api/agenda-revisiones', cita({ cliente_nombre:'', cliente_telefono:'', vehiculo:'' }))).status, 400, 'sin ningún dato no');
+  const soloTel = await ale('POST', '/api/agenda-revisiones', cita({ cliente_nombre:'', vehiculo:'', hora:'16:30' }));
+  assert.equal(soloTel.status, 201, 'con solo el teléfono sí (Roberto: no siempre tenemos los datos)');
   const r1 = await ale('POST', '/api/agenda-revisiones', cita());
   assert.equal(r1.status, 201, JSON.stringify(r1.data));
   assert.equal((await ale('POST', '/api/agenda-revisiones', cita())).status, 400, 'mismo horario no');
@@ -58,7 +60,7 @@ test('tránsito: basta nombre, teléfono y vehículo; sin traslapes; daño fuert
   const v = (await ale('GET', `/api/agenda-revisiones?desde=${LUNES}&dias=1`)).data;
   const h = v.dias[0].horarios;
   assert.ok(h.find(x => x.hora === '11:30').ocupado && h.find(x => x.hora === '11:30').continua);
-  assert.equal(v.dias[0].libres, 12 - 4);
+  assert.equal(v.dias[0].libres, 12 - 5);
 });
 
 test('Orlando agenda unidades en piso; llegó y aviso al celular de Orlando', async () => {
