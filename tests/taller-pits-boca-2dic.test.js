@@ -83,6 +83,11 @@ test('PB-7 (7-dic): en Pits Boca todos registran entrada menos Roberto', () => {
   assert.equal(A.requiereRegistro('admin'), false, 'Roberto no');
 });
 
+test('PB-8 (14-dic): la pantalla ya no exenta a jefe por su cuenta; decide el servidor', async () => {
+  const js = await (await fetch(URL + '/app.js')).text();
+  assert.match(js, /if\(!currentUser \|\| \(currentUser\.rol === 'admin' && !currentUser\.supervisa\)\) return false;/);
+});
+
 test('PB-3: el corte de las 3 junta en Carolina lo de Beto, Daniela y Orlando', () => {
   const { calcularCorteTarde } = require('../server/corteTarde');
   const d = calcularCorteTarde(db);

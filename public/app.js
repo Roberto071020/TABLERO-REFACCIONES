@@ -476,7 +476,9 @@ async function render(){
 let ENTRADA = { fecha: null, ok: false, info: null };
 async function bloqueoEntrada(app){
   // 3-dic-2026: la supervisora (Daniela) cuenta como 'jefe' para permisos pero sí registra su entrada.
-  if(!currentUser || (['admin', 'jefe'].includes(currentUser.rol) && !currentUser.supervisa)) return false;
+  // 14-dic-2026: 'jefe' ya no se exenta aquí; decide el servidor (en Pits Boca Carolina y Juan José sí registran, Roberto:
+  // "necesito que aquí todos registren su entrada menos yo"; en Servicio Cristian el servidor sigue exentando a 'jefe').
+  if(!currentUser || (currentUser.rol === 'admin' && !currentUser.supervisa)) return false;
   const hoy = hoyLocalISO();
   if(ENTRADA.fecha === hoy && ENTRADA.ok) return false;
   let e;
