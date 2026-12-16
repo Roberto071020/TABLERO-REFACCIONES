@@ -4,6 +4,7 @@
 //   1) Entregar hoy      -> unidades liberadas por calidad (y ya avisadas), o prometidas para hoy sin estar listas.
 //   2) Recibir unidad    -> citas de hoy (o atrasadas) que todavía no llegan: primera llegada y reingresos.
 //   3) Agendar reingreso -> unidades circulando con el 90% de piezas (tarea automática reingreso_90pct).
+//      16-dic-2026: ahora sale cuando refacciones marca la unidad "Lista para reparar" (tarea lista_reparar, server/citasReparacion.js).
 //   4) Avisar al cliente -> el mensaje de WhatsApp (plantilla 5.x acordada) que corresponde a la etapa
 //                           actual y que todavía no se le ha mandado.
 //   5) Dar seguimiento   -> más de 3 días sin ningún aviso al cliente: plantilla de continuidad 6.x.
@@ -263,7 +264,7 @@ function calcularInicioAlejandra(db){
   try{ aplicarLineaBaseSiToca(db); }catch(e){ /* nunca debe impedir ver la pantalla */ }
   const hoy = hoyMX();
   const tareasReingreso = new Map();
-  for(const t of db.prepare(`SELECT id, siniestro_id, descripcion FROM tareas WHERE disparador='reingreso_90pct' AND estado IN ('pendiente','en_proceso') ORDER BY creado_en`).all()){
+  for(const t of db.prepare(`SELECT id, siniestro_id, descripcion FROM tareas WHERE disparador IN ('reingreso_90pct','lista_reparar') AND estado IN ('pendiente','en_proceso') ORDER BY creado_en`).all()){
     if(!tareasReingreso.has(t.siniestro_id)) tareasReingreso.set(t.siniestro_id, t);
   }
   const activos = db.prepare(`SELECT * FROM siniestros WHERE archivado=0 AND estatus_general != 'Cerrado'`).all();

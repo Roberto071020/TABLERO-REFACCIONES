@@ -8,6 +8,9 @@ const fs = require('node:fs');
 const TEST_DB = path.join(__dirname, '..', 'data', 'test-orlando-13nov.db');
 for(const f of [TEST_DB, TEST_DB + '-wal', TEST_DB + '-shm']) if(fs.existsSync(f)) fs.unlinkSync(f);
 process.env.TEST_DB_PATH = TEST_DB;
+// 16-dic-2026: Orlando cubre el área de proveedores de Dani hasta el 31-dic (tests/citas-reparacion-16dic.test.js);
+// aquí se apaga para seguir probando los permisos normales.
+process.env.ORLANDO_PROVEEDORES_HASTA = '2000-01-01';
 
 const app = require('../server/index');
 const db = require('../server/db');

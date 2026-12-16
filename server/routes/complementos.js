@@ -6,7 +6,7 @@
 // con fotos editadas antes de soltar el expediente al equipo.
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole, requireRoleDueno } = require('../auth');
+const { requireAuth, requireRole, requireRoleDueno, requireRoleOCubreDani } = require('../auth');
 const { registrarAuditoria, auditarCambios } = require('../utils');
 const router = express.Router();
 
@@ -197,7 +197,7 @@ router.post('/:id/con-daniela', requireAuth, requireRole('orlando','admin','jefe
   registrarAuditoria(db, { entidad_tipo:'complemento', entidad_id:c.id, accion:'pasa_a_daniela', campo:'con_daniela', valor_anterior:'0', valor_nuevo:nota, usuario:req.session.user });
   res.json(marcarVencido(db.prepare('SELECT * FROM complementos WHERE id = ?').get(c.id)));
 });
-router.post('/:id/daniela-listo', requireAuth, requireRole('operativo','admin','jefe'), (req, res)=>{
+router.post('/:id/daniela-listo', requireAuth, requireRoleOCubreDani('operativo','admin','jefe'), (req, res)=>{
   const c = db.prepare('SELECT * FROM complementos WHERE id = ?').get(req.params.id);
   if(!c) return res.status(404).json({ error:'Complemento no encontrado.' });
   if(!c.con_daniela) return res.status(400).json({ error:'Esta reautorización no está esperando a Daniela.' });

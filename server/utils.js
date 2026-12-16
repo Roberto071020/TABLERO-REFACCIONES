@@ -512,6 +512,12 @@ function archivarSiniestrosVencidos(db){
 // una tarea automática UNA sola vez por expediente (deduplicado por disparador, igual que
 // 'autorizacion_resuelta') en cuanto se cruza el 90%, mientras siga circulando y sin cita agendada todavía.
 function verificarReingreso90Porciento(db){
+  // 16-dic-2026 (Orlando/Roberto, "CAMBIOS SC CONTROL"): la cita de reingreso ahora va "precedida de un check previo por
+  // parte del área de refacciones". Al 90% ya no se le avisa directo a Ale: se le recuerda a refacciones que revise y
+  // marque "Lista para reparar"; con esa marca le llega a Ale (ver server/citasReparacion.js).
+  return require('./citasReparacion').recordarRefacciones(db);
+}
+function verificarReingreso90PorcientoAnterior(db){
   // Nota: el driver node:sqlite no resuelve alias del SELECT dentro de HAVING (se probó y devuelve vacío
   // aunque la condición sea verdadera) -- hay que repetir las expresiones agregadas completas en HAVING.
   const candidatos = db.prepare(`

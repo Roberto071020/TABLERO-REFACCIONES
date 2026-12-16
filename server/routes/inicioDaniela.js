@@ -1,11 +1,11 @@
 // Inicio de Daniela (6-nov-2026) -- ver server/inicioDaniela.js para el proceso y las reglas.
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole, requireRoleDueno } = require('../auth');
+const { requireAuth, requireRole, requireRoleDueno, requireRoleOCubreDani } = require('../auth');
 const inicio = require('../inicioDaniela');
 const router = express.Router();
 
-router.get('/', requireAuth, requireRole('operativo', 'admin', 'jefe'), (req, res)=>{
+router.get('/', requireAuth, requireRoleOCubreDani('operativo', 'admin', 'jefe'), (req, res)=>{
   res.json(inicio.calcularInicioDaniela(db));
 });
 
@@ -15,7 +15,7 @@ router.post('/linea-base', requireAuth, requireRoleDueno('admin', 'jefe'), (req,
 });
 
 // "Llegó una pieza": piezas todavía no recibidas de las unidades que coinciden con el siniestro/placas/vehículo.
-router.get('/piezas-pendientes', requireAuth, requireRole('operativo', 'admin', 'jefe'), (req, res)=>{
+router.get('/piezas-pendientes', requireAuth, requireRoleOCubreDani('operativo', 'admin', 'jefe'), (req, res)=>{
   const q = String(req.query.q || '').trim();
   if(q.length < 3) return res.json([]);
   const like = `%${q}%`;

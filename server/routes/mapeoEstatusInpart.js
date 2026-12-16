@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../auth');
+const { requireAuth, requireRole, requireRoleOCubreDani } = require('../auth');
 const { registrarAuditoria } = require('../utils');
 const router = express.Router();
 
@@ -11,7 +11,7 @@ router.get('/', requireAuth, (req, res)=>{
   res.json(db.prepare('SELECT * FROM mapeo_estatus_inpart ORDER BY valor_inpart').all());
 });
 
-router.post('/', requireAuth, requireRole('operativo','admin','jefe'), (req, res)=>{
+router.post('/', requireAuth, requireRoleOCubreDani('operativo','admin','jefe'), (req, res)=>{
   const b = req.body;
   if(!b.valor_inpart || !String(b.valor_inpart).trim()) return res.status(400).json({ error:'El valor de Inpart es obligatorio.' });
   const existente = db.prepare('SELECT id FROM mapeo_estatus_inpart WHERE valor_inpart = ?').get(String(b.valor_inpart).trim());
@@ -22,7 +22,7 @@ router.post('/', requireAuth, requireRole('operativo','admin','jefe'), (req, res
   res.status(201).json(db.prepare('SELECT * FROM mapeo_estatus_inpart WHERE id = ?').get(info.lastInsertRowid));
 });
 
-router.patch('/:id', requireAuth, requireRole('operativo','admin','jefe'), (req, res)=>{
+router.patch('/:id', requireAuth, requireRoleOCubreDani('operativo','admin','jefe'), (req, res)=>{
   const anterior = db.prepare('SELECT * FROM mapeo_estatus_inpart WHERE id = ?').get(req.params.id);
   if(!anterior) return res.status(404).json({ error:'Mapeo no encontrado.' });
   const nuevo = { ...anterior };

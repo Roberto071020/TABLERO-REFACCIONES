@@ -199,3 +199,8 @@ body[data-letra="muy_grande"] main{zoom:1.25;}
 .mp-muestra{border-radius:8px;padding:8px;height:62px;display:flex;flex-direction:column;justify-content:space-between;}
 .mp-muestra span{display:inline-block;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:700;color:#fff;width:max-content;}
 .mp-letras{display:flex;gap:8px;flex-wrap:wrap;}
+
+/* 16-dic-2026: ventana lista para soltar archivos (arrastrar y soltar) */
+.modal.soltar-aqui{ outline:3px dashed #2563eb; outline-offset:-8px; }
+.modal.soltar-aqui::after{ content:'Suelta aquí los archivos'; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:18px; color:#1d4ed8; background:rgba(219,234,254,.85); border-radius:inherit; pointer-events:none; }
+.modal{ position:relative; }

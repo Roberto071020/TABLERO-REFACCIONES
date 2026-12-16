@@ -10,10 +10,13 @@ self.addEventListener('fetch', () => { /* sin caché: el navegador hace la petic
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch(_) { d = { cuerpo: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.titulo || 'SC Control', {
+  e.waitUntil(Promise.all([self.registration.showNotification(d.titulo || 'SC Control', {
     body: d.cuerpo || '', icon: '/img/icono-192.png', badge: '/img/icono-192.png',
     tag: d.tag || 'sc', renotify: true, data: { url: d.url || '/' }
-  }));
+  }),
+  // 16-dic-2026 (Orlando: "que los cambios y notificaciones se vean reflejados sin necesidad de actualizar la página"):
+  // avisa a las pestañas abiertas para que se refresquen solas.
+  self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => ws.forEach(w => w.postMessage({ tipo: 'aviso' }))).catch(() => {})]));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

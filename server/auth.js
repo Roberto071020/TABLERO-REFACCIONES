@@ -16,6 +16,16 @@ function requireRole(...roles){
     next();
   };
 }
+// 16-dic-2026: rutas del área de proveedores/refacciones de Daniela que Orlando también puede usar mientras ella no está
+// (ver server/periodoRemoto.js, cubreProveedores).
+function requireRoleOCubreDani(...roles){
+  const base = requireRole(...roles);
+  return (req, res, next) => {
+    const u = req.session && req.session.user;
+    if(u && require('./periodoRemoto').cubreProveedores(u)) return next();
+    return base(req, res, next);
+  };
+}
 // 3-dic-2026: rutas que son solo de Roberto aunque acepten 'jefe' -- la supervisora (Daniela) no entra. Ver server/supervisa.js.
 function requireRoleDueno(...roles){
   const base = requireRole(...roles);
@@ -101,4 +111,4 @@ function cerrarSiInactivo(req, res, next){
   req.session.destroy(() => res.status(401).json({ error:'Sesión expirada. Vuelve a iniciar sesión.' }));
 }
 
-module.exports = { requireAuth, requireRole, requireRoleDueno, login, logout, me, crearUsuario, resetPassword, darDeBaja, cerrarSiInactivo };
+module.exports = { requireAuth, requireRole, requireRoleOCubreDani, requireRoleDueno, login, logout, me, crearUsuario, resetPassword, darDeBaja, cerrarSiInactivo };

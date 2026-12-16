@@ -155,10 +155,78 @@ async function revisarVersion(){
 let REVISION_VERSION_ACTIVA = false;
 function iniciarRevisionVersion(){
   if(REVISION_VERSION_ACTIVA) return; REVISION_VERSION_ACTIVA = true;
+  iniciarRefrescoAutomatico(); // 16-dic-2026
   revisarVersion();
   setInterval(revisarVersion, 3 * 60 * 1000);
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') revisarVersion(); });
 }
+
+/* ===================== Refresco automático y arrastrar archivos (16-dic-2026) =====================
+   Orlando (correo "CAMBIOS SC CONTROL", 16-dic-2026), aprobado por Roberto:
+   - "Realizar un refresh automático para que, cuando se tenga visible SC CONTROL en la computadora o celular, los cambios y
+     notificaciones se vean reflejados sin necesidad de actualizar la página." -> cada 2 minutos (y en cuanto llega un aviso)
+     se vuelve a pintar la pantalla actual, solo si está visible, sin ventana abierta y sin nadie escribiendo; se conserva
+     la posición del scroll.
+   - "que al momento de dar click en subir fotos, sea posible también hacer drag de archivos sobre el pop up, tanto para
+     fotos como para archivos." -> en cualquier ventana con un campo de archivo, se pueden soltar los archivos encima. */
+const REFRESCO_MS = 2 * 60 * 1000;
+let REFRESCANDO = false, ULTIMO_REFRESCO = Date.now();
+function sePuedeRefrescar(){
+  if(document.visibilityState !== 'visible' || !currentUser) return false;
+  if(document.querySelector('#modalRoot .overlay')) return false;
+  const a = document.activeElement;
+  if(a && (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a.tagName === 'INPUT' && !['button','submit','checkbox','radio'].includes(a.type)))) return false;
+  // Algo escrito sin guardar en la pantalla (campos con texto que no venía de origen)
+  for(const el of document.querySelectorAll('#app input:not([type=hidden]):not([type=checkbox]):not([type=radio]), #app textarea')){
+    if(el.value && el.value !== el.defaultValue) return false;
+  }
+  return true;
+}
+async function refrescoSuave(){
+  if(REFRESCANDO || !sePuedeRefrescar()) return;
+  REFRESCANDO = true;
+  const y = window.scrollY;
+  try{ await render(); window.scrollTo(0, y); ULTIMO_REFRESCO = Date.now(); }catch(e){}
+  finally{ REFRESCANDO = false; }
+}
+let REFRESCO_ACTIVO = false;
+function iniciarRefrescoAutomatico(){
+  if(REFRESCO_ACTIVO) return; REFRESCO_ACTIVO = true;
+  setInterval(() => { if(Date.now() - ULTIMO_REFRESCO >= REFRESCO_MS - 1000) refrescoSuave(); }, 30 * 1000);
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && Date.now() - ULTIMO_REFRESCO > 30 * 1000) refrescoSuave(); });
+  try{ navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', ev => { if(ev.data && ev.data.tipo === 'aviso') refrescoSuave(); }); }catch(e){}
+}
+// Arrastrar y soltar archivos sobre cualquier ventana que tenga un campo de archivo.
+function campoArchivoDeVentana(){
+  const root = document.querySelector('#modalRoot .modal'); if(!root) return null;
+  const campos = Array.from(root.querySelectorAll('input[type=file]'));
+  return campos.find(c => c.multiple && !c.hasAttribute('capture')) || campos.find(c => !c.hasAttribute('capture')) || campos[0] || null;
+}
+document.addEventListener('dragover', ev => {
+  const campo = campoArchivoDeVentana(); if(!campo) return;
+  ev.preventDefault();
+  const m = document.querySelector('#modalRoot .modal'); if(m) m.classList.add('soltar-aqui');
+});
+document.addEventListener('dragleave', ev => {
+  if(ev.relatedTarget) return;
+  const m = document.querySelector('#modalRoot .modal'); if(m) m.classList.remove('soltar-aqui');
+});
+document.addEventListener('drop', ev => {
+  const campo = campoArchivoDeVentana();
+  const m = document.querySelector('#modalRoot .modal'); if(m) m.classList.remove('soltar-aqui');
+  if(!campo) return;
+  ev.preventDefault();
+  let archivos = Array.from((ev.dataTransfer && ev.dataTransfer.files) || []);
+  if(!archivos.length) return;
+  const acepta = (campo.getAttribute('accept') || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  if(acepta.length) archivos = archivos.filter(f => acepta.some(a => a === 'image/*' ? /^image\//.test(f.type) : a.startsWith('.') ? f.name.toLowerCase().endsWith(a) : f.type === a));
+  if(!archivos.length){ toast('Ese tipo de archivo no se puede subir aquí.', 'error'); return; }
+  if(!campo.multiple) archivos = archivos.slice(0, 1);
+  const dt = new DataTransfer(); archivos.forEach(f => dt.items.add(f));
+  campo.files = dt.files;
+  campo.dispatchEvent(new Event('change', { bubbles: true }));
+  toast(`${archivos.length} archivo${archivos.length === 1 ? '' : 's'} agregado${archivos.length === 1 ? '' : 's'}.`, 'success');
+});
 
 /* ===================== LOGIN ===================== */
 function renderLogin(){
@@ -330,6 +398,8 @@ const TABS = [
   {k:'expediente', label:'Armado de expediente', roles:['vanessa','orlando','admin','jefe']},
   {k:'valuacion', label:'Valuación / autorización', roles:['orlando','admin','jefe'], sinSupervisa:true}, // 3-dic-2026: valuar es de Roberto
   {k:'produccion', label:'Producción', roles:['beto','admin','jefe']},
+  // 16-dic-2026 (Orlando, aprobado por Roberto): agenda de citas a reparación, visible para todos.
+  {k:'citas', label:'Citas a reparación', roles:['admin','jefe','operativo','atencion_cliente','orlando','vanessa','beto']},
   {k:'calidad', label:'Calidad / entrega', roles:['beto','orlando','atencion_cliente','admin','jefe']},
   {k:'reglas', label:'Reglas', roles:['admin','jefe']},
   {k:'respaldos', label:'Respaldos', roles:['admin']},
@@ -358,7 +428,9 @@ function renderTabs(){
   const esTecnico = !!(currentUser && currentUser.rol === 'tecnico');
   document.querySelectorAll('.search-box, button[onclick="openNuevoMenu()"]').forEach(el => { el.style.display = esTecnico ? 'none' : ''; });
   // 3-dic-2026: la supervisora (Daniela) ve lo de 'jefe' y también lo de su rol de base ('operativo').
-  const visibles = esTecnico ? [] : TABS.filter(t=> !(t.sinSupervisa && currentUser && currentUser.supervisa) && (!t.roles || (currentUser && (t.roles.includes(currentUser.rol) || (currentUser.rol_base && t.roles.includes(currentUser.rol_base))))));
+  // 16-dic-2026: Orlando cubre el área de proveedores de Dani hasta el 31-dic (server/periodoRemoto.js, cubreProveedores).
+  const CUBRE_PROV = ['proveedores','recibidas','incidencias','correos','carga'];
+  const visibles = esTecnico ? [] : TABS.filter(t=> !(t.sinSupervisa && currentUser && currentUser.supervisa) && (!t.roles || (currentUser && (t.roles.includes(currentUser.rol) || (currentUser.rol_base && t.roles.includes(currentUser.rol_base)) || (currentUser.cubre_proveedores && CUBRE_PROV.includes(t.k))))));
   document.getElementById('mainTabs').innerHTML = visibles.map(t=>
     `<button class="${state.view===t.k?'active':''}" onclick="goTo('${t.k}')">${t.label}${t.k==='whatsapp' && whatsappPendientesBadge?` <span class="badge-count">${whatsappPendientesBadge}</span>`:''}</button>`).join('') +
     `<button onclick="abrirCambiarPassword()" title="Cambiar contraseña">🔒</button>`;
@@ -438,6 +510,8 @@ async function render(){
     else if(state.view==='agenda') app.innerHTML = await viewAgenda(); // 12-dic-2026
     // 3-dic-2026: Daniela desde casa (15-31 dic): Beto y Ale revisan piezas; Dani atiende los avisos a clientes.
     else if(state.view==='revision-piezas') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewRevisionPiezas(null);
+    else if(state.view==='citas') app.innerHTML = await viewCitasReparacion(); // 16-dic-2026
+    else if(state.view==='refacciones-dani') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>${ayudaRefaccionesInpart()}` + await viewInicioDaniela(); // 16-dic-2026
     else if(state.view==='mensajes-clientes') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewMensajesClientes(); // 16-dic-2026
     else if(state.view==='clientes-ale') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewInicioAlejandra();
     else if(state.view==='kanban') app.innerHTML = await viewKanban();
@@ -1213,6 +1287,139 @@ function linkWhatsappSegunDispositivo(link){
   return m ? `https://wa.me/${m[1]}${m[2] ? '?text=' + m[2] : ''}` : link;
 }
 
+/* 16-dic-2026. Orlando: "necesitaré una explicación breve de cómo funciona el módulo de Daniela y si hay que hacer algo para
+   poder alimentar SC Control con información de INPART". */
+function ayudaRefaccionesInpart(){
+  return `<details class="section" style="margin:8px 0;padding:10px;"><summary><b>ℹ️ Cómo funciona este módulo y cómo se alimenta de Inpart</b></summary>
+  <ul style="margin:8px 0 0;padding-left:18px;line-height:1.5;">
+    <li>El tablero lleva <b>cada pieza</b> de cada unidad: proveedor, fecha promesa, si ya llegó, si llegó mal y devoluciones.</li>
+    <li>Aquí arriba salen, en orden, las piezas que hay que revisar hoy: vencidas, por confirmar, llegadas sin recibir y mal surtidas.</li>
+    <li><b>Inpart no se conecta solo.</b> La información entra de dos formas: con <b>Carga masiva</b> (menú) subiendo el reporte que se descarga de Inpart, o mandándole a Roberto las capturas de Inpart para que se comparen y se cargue lo que falte.</li>
+    <li>Cuando una pieza llegue físicamente, márcala como recibida; si llegó mal, repórtala como incidencia para reclamarla.</li>
+    <li>Cuando una unidad ya tenga sus piezas (o las suficientes para empezar), márcala como <b>Lista para reparar</b>: a Ale le llega para darle cita al cliente.</li>
+  </ul></details>`;
+}
+/* ===================== Lista para reparar + Citas a reparación (16-dic-2026) =====================
+   Orlando: "un módulo visible para todos de AGENDA REINGRESO REPARACION o CITAS A REPARACION, la forma de alimentarse venga
+   precedido de un check previo por parte del área de refacciones". Roberto: "ponle 4 pero con opción a agregar uno más
+   (les pedirías comentarios del porqué se agrega o quién lo autorizó) y las citas a reparación deberían tener horarios fijos
+   para no duplicar (si fuera necesario igual duplicar algún horario se tiene que explicar la razón)". */
+const DIAS_SEM = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+const fechaLarga = f => { const d = new Date(f + 'T12:00:00Z'); return `${DIAS_SEM[d.getUTCDay()]} ${d.getUTCDate()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+const puedeAgendarReparacion = () => !!currentUser && (['atencion_cliente','operativo','admin','jefe','vanessa'].includes(currentUser.rol) || currentUser.rol_base === 'operativo');
+
+async function pintarListaReparar(){
+  const el = document.getElementById('listaReparar'); if(!el) return;
+  try{
+    const d = await api('GET', '/api/citas-reparacion/por-revisar', null, { silent:true });
+    if(!d.unidades.length){ el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="section" style="margin:8px 0;padding:12px;border-left:4px solid #16a34a;">
+      <h3 style="margin:0 0 4px;">✅ ¿Ya se puede reparar? <span class="badge gris">${d.unidades.length}</span></h3>
+      <p class="subtle" style="margin:0 0 8px;">Unidades con 60% o más de sus piezas. Revísalas y márcalas: si está circulando, a Ale le llega para darle cita.</p>
+      ${d.unidades.map(u => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #e5e7eb;">
+        <div><b>${esc(u.vehiculo || u.numero)}</b> <span class="subtle">${esc(u.placas || '')} · ${esc(u.aseguradora || '')} · ${esc(u.numero || '')}</span><br>
+        <span class="badge ${u.pct >= 90 ? 'verde' : 'ambar'}">${u.recibidas}/${u.total} piezas (${u.pct}%)</span> <span class="subtle">${u.circulando ? 'Circulando' : esc(u.ubicacion || '')}</span></div>
+        <button class="btn small" onclick="abrirListaReparar(${u.id}, '${esc(String(u.vehiculo || u.numero).replace(/'/g, ''))}')">Lista para reparar</button></div>`).join('')}
+    </div>`;
+  }catch(e){ el.innerHTML = ''; }
+}
+function abrirListaReparar(id, nombre){
+  showModal(`<h3>Lista para reparar</h3><p class="subtle" style="margin-top:0;">${esc(nombre)}</p>
+    <label style="display:block;margin:8px 0;"><input type="radio" name="lr_tipo" value="completas"> Ya están <b>todas</b> las piezas</label>
+    <label style="display:block;margin:8px 0;"><input type="radio" name="lr_tipo" value="parcial"> <b>Puede iniciar</b>: lo que falta no detiene la reparación</label>
+    <div class="field"><label>Nota (obligatoria si faltan piezas: cuáles y por qué no detienen)</label><textarea id="lr_nota" rows="3"></textarea></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="guardarListaReparar(${id})">Guardar</button></div>`);
+}
+async function guardarListaReparar(id){
+  const sel = document.querySelector('input[name=lr_tipo]:checked');
+  if(!sel){ toast('Elige una opción.', 'error'); return; }
+  try{
+    const r = await api('POST', `/api/citas-reparacion/lista/${id}`, { tipo: sel.value, nota: document.getElementById('lr_nota').value });
+    toast(r.circulando ? 'Listo: a Ale le llegó para darle cita al cliente.' : 'Listo: marcada como lista para reparar.', 'success');
+    closeModal(); render();
+  }catch(e){}
+}
+
+let AGENDA_SEL = null;
+function abrirAgendarReparacion(siniestroId, nombre, telefono){
+  AGENDA_SEL = { siniestroId, hora: null, info: null };
+  showModal(`<h3>Cita a reparación</h3><p class="subtle" style="margin-top:0;">${esc(nombre || '')}</p>
+    <p><b>Paso 1.</b> Pónganse de acuerdo con el cliente.</p>
+    ${telefono ? `<button class="btn secondary" onclick="window.open(linkWhatsapp('${telefono}', ''), '_blank')">📲 Abrir chat del cliente</button>` : ''}
+    <p style="margin-top:14px;"><b>Paso 2.</b> Elige el día y uno de los horarios fijos.</p>
+    <div class="field"><label>Día</label><input id="cr_fecha" type="date" min="${hoyLocalISO()}" onchange="cargarHorariosReparacion()"></div>
+    <div id="cr_horarios"></div><div id="cr_motivos"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="guardarCitaReparacion()">Guardar cita</button></div>`);
+}
+async function cargarHorariosReparacion(){
+  const f = document.getElementById('cr_fecha').value; AGENDA_SEL.hora = null;
+  const cont = document.getElementById('cr_horarios'); document.getElementById('cr_motivos').innerHTML = '';
+  if(!f){ cont.innerHTML = ''; return; }
+  const d = await api('GET', '/api/citas-reparacion/horarios?fecha=' + f);
+  AGENDA_SEL.info = d;
+  if(!d.horarios.length){ cont.innerHTML = '<p class="badge rojo">Ese día no hay citas.</p>'; return; }
+  const dia = d.citas || { horarios: [], total: 0 };
+  const ocupado = h => ((dia.horarios.find(x => x.hora === h) || {}).citas || []).filter(c => c.siniestro_id !== AGENDA_SEL.siniestroId);
+  cont.innerHTML = `<p class="subtle" style="margin:4px 0;">${dia.total} de ${d.max_por_dia} citas ese día.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">${d.horarios.map(h => { const o = ocupado(h);
+      return `<button type="button" class="btn ${o.length ? 'secondary' : ''} small" data-hora="${h}" onclick="elegirHoraReparacion('${h}')">${h}${o.length ? ' · ocupado' : ''}</button>`; }).join('')}</div>`;
+}
+function elegirHoraReparacion(h){
+  AGENDA_SEL.hora = h;
+  document.querySelectorAll('#cr_horarios [data-hora]').forEach(b => b.style.outline = b.dataset.hora === h ? '3px solid #16a34a' : '');
+  const d = AGENDA_SEL.info, dia = d.citas || { horarios: [], total: 0 };
+  const ocupados = ((dia.horarios.find(x => x.hora === h) || {}).citas || []).filter(c => c.siniestro_id !== AGENDA_SEL.siniestroId);
+  const otras = dia.horarios.reduce((n, x) => n + x.citas.filter(c => c.siniestro_id !== AGENDA_SEL.siniestroId).length, 0);
+  const extra = otras >= d.max_por_dia, dup = ocupados.length > 0;
+  if(otras >= d.max_con_extra){ document.getElementById('cr_motivos').innerHTML = `<div class="section" style="margin:8px 0;padding:10px;border-left:4px solid #dc2626;"><b>Ese día ya está lleno</b> (${otras} citas, máximo ${d.max_con_extra} con la extra). Elige otro día.</div>`; return; }
+  document.getElementById('cr_motivos').innerHTML = (extra || dup) ? `<div class="section" style="margin:8px 0;padding:10px;border-left:4px solid #d97706;">
+    ${extra ? `<b>Ese día ya tiene ${otras} citas.</b> Para agregar una más explica el motivo y quién lo autorizó.<br>` : ''}
+    ${dup ? `<b>El horario de las ${h} ya lo tiene ${esc(ocupados.map(c => c.vehiculo || c.numero).join(', '))}.</b> Si de verdad hay que duplicarlo, explica por qué.` : ''}
+    <div class="field"><label>Motivo</label><textarea id="cr_motivo" rows="2"></textarea></div>
+    ${extra ? `<div class="field"><label>¿Quién lo autorizó?</label><input id="cr_autorizo" type="text"></div>` : ''}</div>` : '';
+}
+async function guardarCitaReparacion(){
+  const fecha = document.getElementById('cr_fecha').value;
+  if(!fecha || !AGENDA_SEL.hora){ toast('Elige el día y el horario.', 'error'); return; }
+  const m = document.getElementById('cr_motivo'), a = document.getElementById('cr_autorizo');
+  try{
+    await api('POST', '/api/citas-reparacion', { siniestro_id: AGENDA_SEL.siniestroId, fecha, hora: AGENDA_SEL.hora, motivo: m ? m.value : '', autorizo: a ? a.value : '' });
+    toast('Cita guardada. Beto la verá como reingreso por llegar.', 'success');
+    closeModal(); render();
+  }catch(e){}
+}
+async function cancelarCitaReparacion(id){
+  const motivo = prompt('¿Por qué se cancela la cita?');
+  if(!motivo) return;
+  try{ await api('POST', `/api/citas-reparacion/${id}/cancelar`, { motivo }); toast('Cita cancelada.', 'success'); render(); }catch(e){}
+}
+async function viewCitasReparacion(){
+  const d = await api('GET', '/api/citas-reparacion?dias=14');
+  const puede = puedeAgendarReparacion();
+  const citaHtml = c => `<div style="padding:6px 8px;margin:4px 0;border-radius:8px;background:#f0fdf4;">
+    <b>${esc(c.vehiculo || c.numero)}</b> <span class="subtle">${esc(c.placas || '')} · ${esc(c.cliente_nombre || '')} · ${esc(c.aseguradora || '')}</span>
+    ${c.lista_reparar_tipo === 'parcial' ? '<span class="badge ambar">Faltan piezas que no detienen</span>' : ''}
+    ${c.extra ? `<span class="badge rojo">Extra</span>` : ''}${c.duplicada ? `<span class="badge ambar">Horario duplicado</span>` : ''}
+    ${c.motivo ? `<div class="subtle">Motivo: ${esc(c.motivo)}${c.autorizo ? ` · Autorizó: ${esc(c.autorizo)}` : ''}</div>` : ''}
+    <div class="subtle">Agendó ${esc(c.creado_por_nombre || '')}${puede ? ` · <a class="link" href="#" onclick="event.preventDefault();cancelarCitaReparacion(${c.id})">Cancelar</a>` : ''}</div></div>`;
+  const porAgendar = d.por_agendar.length ? `<div class="section" style="margin:8px 0;padding:12px;border-left:4px solid #2563eb;">
+    <h3 style="margin:0 0 4px;">Listas para reparar, sin cita <span class="badge gris">${d.por_agendar.length}</span></h3>
+    ${d.por_agendar.map(u => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #e5e7eb;">
+      <div><b>${esc(u.vehiculo || u.numero)}</b> <span class="subtle">${esc(u.placas || '')} · ${esc(u.cliente_nombre || '')} · ${esc(u.aseguradora || '')}</span>
+      ${u.lista_reparar_tipo === 'parcial' ? `<div class="subtle">Faltan: ${esc(u.lista_reparar_nota || '')}</div>` : ''}</div>
+      ${puede ? `<button class="btn small" onclick="abrirAgendarReparacion(${u.id}, '${esc(String(u.vehiculo || u.numero).replace(/'/g, ''))}', '${esc(String(u.cliente_telefono || '').replace(/\D/g, '').slice(-10))}')">Agendar</button>` : ''}</div>`).join('')}</div>` : '';
+  const dias = d.dias.map(dia => `<div class="section" style="margin:10px 0;padding:12px;">
+    <h3 style="margin:0 0 6px;">${fechaLarga(dia.fecha)}${dia.fecha === d.hoy ? ' · hoy' : ''} <span class="badge ${dia.total > d.max_por_dia ? 'rojo' : dia.lleno ? 'ambar' : 'gris'}">${dia.total} de ${d.max_por_dia}</span></h3>
+    ${!dia.total ? `<div class="subtle">Todo libre: ${dia.horarios.map(h => h.hora).join(' · ')}</div>` : dia.horarios.map(h => `<div style="display:flex;gap:10px;align-items:flex-start;border-top:1px solid #e5e7eb;padding:4px 0;">
+      <div style="width:52px;font-weight:700;padding-top:8px;">${h.hora}</div>
+      <div style="flex:1;">${h.citas.length ? h.citas.map(citaHtml).join('') : '<div class="subtle" style="padding:8px 0;">Libre</div>'}</div></div>`).join('')}
+    ${(dia.fuera_de_horario || []).length ? `<div class="subtle" style="margin-top:6px;">Fuera de horario: ${dia.fuera_de_horario.map(c => esc((c.vehiculo || c.numero) + ' ' + c.hora)).join(', ')}</div>` : ''}
+  </div>`).join('');
+  return `<h2 style="margin-bottom:4px;">📅 Citas a reparación</h2>
+  <p class="subtle" style="margin-top:0;">Unidades que refacciones marcó como listas para reparar. Horarios fijos, máximo ${d.max_por_dia} por día; una más solo con motivo y quién la autorizó. Un horario ocupado solo se duplica explicando por qué.</p>
+  ${porAgendar}${dias}`;
+}
+
 /* ===================== Mensajes a clientes (16-dic-2026) =====================
    Roberto: "que la indicación sea para Vanessa pero también la puedan ver Ale y Dani (prefiero tener más personas vigilando
    esto)". Misma lista y mismos botones que "Avisar al cliente" del inicio de Ale; quien lo manda queda registrado y sale
@@ -1446,16 +1653,11 @@ async function aleGuardarQuitarCita(id){
   }catch(e){}
 }
 function aleAgendarReingreso(i){
+  // 16-dic-2026: la cita ya es en horario fijo de "Citas a reparación" (máx. 4 por día; ver server/citasReparacion.js).
   const t = ALE.tarjetas[i]; if(!t) return;
-  showModal(`
-    <h3>Agendar reingreso</h3>
-    <p class="subtle">${esc(t.vehiculo || t.numero)} · ${esc(t.cliente_nombre || '')}</p>
-    <p><b>Paso 1.</b> Escríbele al cliente y pónganse de acuerdo en el día.</p>
-    ${t.telefono ? `<button class="btn secondary" onclick="window.open(linkWhatsapp('${t.telefono}', ''), '_blank')">📲 Abrir chat del cliente</button>` : `<span class="badge rojo">Falta el teléfono del cliente</span>`}
-    <p style="margin-top:14px;"><b>Paso 2.</b> Anota la fecha que acordaron.</p>
-    <div class="field"><label>Fecha de la cita</label><input id="ale_cita" type="date" min="${hoyLocalISO()}"></div>
-    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="aleGuardarCita(${t.id}, ${t.tarea_id || 'null'})">Guardar cita</button></div>`);
+  abrirAgendarReparacion(t.id, `${t.vehiculo || t.numero} · ${t.cliente_nombre || ''}`, t.telefono);
 }
+
 async function aleGuardarCita(id, tareaId){
   const fecha = document.getElementById('ale_cita').value;
   if(!fecha){ toast('Elige la fecha de la cita.', 'error'); return; }
@@ -2236,6 +2438,7 @@ async function viewInicioDaniela(){
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre || 'Daniela').split(' ')[0])} 👋</h2>
   <p class="subtle" style="margin-top:0;">Aquí solo está lo que sigue pendiente de refacciones, en el orden en que conviene hacerlo. Si una unidad no aparece, sus refacciones están completas.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
+  <div id="listaReparar"></div>${(setTimeout(pintarListaReparar, 0), '') /* 16-dic-2026: Lista para reparar */}
   ${/* 3-dic-2026 (Roberto: "que Dani tenga acceso al panorama general del CDR igual que yo") */ currentUser && currentUser.supervisa ? `<button class="btn secondary" style="width:100%;margin-bottom:8px;" onclick="state.resumenCompleto=true;render();">📊 Panorama general del CDR</button>` : ''}
   ${botonMensajesClientes() /* 16-dic-2026: los mensajes a clientes los lleva Vane; Dani y Ale también los ven */}
   ${currentUser && currentUser.atiende_clientes ? `<button class="btn secondary" style="width:100%;margin-bottom:8px;" onclick="goTo('clientes-ale')">📋 Pendientes de clientes de Ale (entregas, citas)</button>
@@ -2405,6 +2608,8 @@ async function viewInicioOrlando(){
   <p class="subtle" style="margin-top:0;">Esto es lo que tienes que hacer, en este orden. Toca el botón de cada unidad.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
   ${currentUser && currentUser.rol === 'vanessa' ? botonMensajesClientes() : '' /* 16-dic-2026: Vane es la responsable de los mensajes a clientes */}
+  ${currentUser && currentUser.cubre_proveedores ? `<button class="btn" style="width:100%;margin-bottom:8px;background:#7c3aed;" onclick="goTo('refacciones-dani')">📦 Refacciones y proveedores (cubres a Dani)</button>
+    <p class="subtle" style="margin:-2px 0 10px;text-align:center;">Hasta el ${esc(fechaCorta(currentUser.proveedores_hasta))} das el seguimiento a piezas y proveedores. También tienes Proveedores, Piezas recibidas, Incidencias, Correos y Carga masiva en el menú.</p>` : '' /* 16-dic-2026 */}
   <button class="btn secondary" style="width:100%;margin:4px 0 8px;" onclick="abrirAvisoCliente()">📣 Aviso al cliente (batería, llantas…)</button>
   <div class="grid-cards">
     ${tarjetaNumeroInicio(n.revisar, 'Por revisar', n.revisar ? 'ambar' : 'verde', 'revisar')}

@@ -12,6 +12,9 @@ const fs = require('node:fs');
 const TEST_DB = path.join(__dirname, '..', 'data', 'test.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
+// 16-dic-2026: Orlando cubre el área de proveedores de Dani hasta el 31-dic (tests/citas-reparacion-16dic.test.js);
+// aquí se apaga para seguir probando los permisos normales.
+process.env.ORLANDO_PROVEEDORES_HASTA = '2000-01-01';
 // 16-dic-2026: los candados nuevos de la entrega (fotos, calidad por otra persona, fecha) se prueban en
 // tests/mensajes-clientes-16dic.test.js; aquí se apagan para seguir probando las reglas anteriores.
 process.env.CANDADOS_ENTREGA = '0';
@@ -3645,7 +3648,7 @@ test('DEP-3: marcar estatus_general=Cerrado por el PATCH general (sin pasar por 
 
 /* ===================== Flujo de reparación (31-ago-2026, autorizado por Roberto) ===================== */
 
-test('FLUJO-3: al llegar al 90% de piezas recibidas (circulando, sin cita) se genera la tarea automática de reingreso, una sola vez', async () => {
+test('FLUJO-3: al llegar al 90% de piezas recibidas (circulando, sin cita) se genera UNA tarea para refacciones: revisar y marcar Lista para reparar (16-dic-2026)', async () => {
   const s = (await req('POST', '/api/siniestros', { numero: 'FLUJO3-SIN', aseguradora: 'GNP' })).data;
   // ingreso_tipo es del grupo restringido "admisión" (atencion_cliente/vanessa/admin/jefe) -- daniela (operativo) no puede tocarlo.
   await req('POST', '/api/auth/login', { email: 'admin@serviciocristian.mx', password: 'ServicioCristian2026!' });
@@ -3660,19 +3663,19 @@ test('FLUJO-3: al llegar al 90% de piezas recibidas (circulando, sin cita) se ge
   for (let i = 0; i < 8; i++) await req('POST', '/api/piezas/' + piezas[i].id + '/recibir');
   await req('GET', '/api/reportes/resumen');
   let tareas = (await req('GET', '/api/tareas?siniestro_id=' + s.id)).data;
-  assert.ok(!tareas.some(t => t.disparador === 'reingreso_90pct'), 'con 80% todavía no debe avisar');
+  assert.ok(!tareas.some(t => t.disparador === 'revisar_lista_reparar'), 'con 80% todavía no debe avisar');
 
   // Recibir la 9na (90%) -- ahora sí debe disparar.
   await req('POST', '/api/piezas/' + piezas[8].id + '/recibir');
   await req('GET', '/api/reportes/resumen');
   tareas = (await req('GET', '/api/tareas?siniestro_id=' + s.id)).data;
-  const tareasReingreso = tareas.filter(t => t.disparador === 'reingreso_90pct');
+  const tareasReingreso = tareas.filter(t => t.disparador === 'revisar_lista_reparar');
   assert.equal(tareasReingreso.length, 1, 'con 90% debe crear exactamente una tarea');
 
   // Una segunda pasada por /resumen no debe duplicarla.
   await req('GET', '/api/reportes/resumen');
   tareas = (await req('GET', '/api/tareas?siniestro_id=' + s.id)).data;
-  assert.equal(tareas.filter(t => t.disparador === 'reingreso_90pct').length, 1, 'no debe duplicarse en corridas posteriores');
+  assert.equal(tareas.filter(t => t.disparador === 'revisar_lista_reparar').length, 1, 'no debe duplicarse en corridas posteriores');
 });
 
 test('FLUJO-3b: si ya tiene cita_fecha agendada, no se vuelve a avisar aunque llegue al 90%', async () => {
@@ -3685,7 +3688,7 @@ test('FLUJO-3b: si ya tiene cita_fecha agendada, no se vuelve a avisar aunque ll
   await req('POST', '/api/piezas/' + z.id + '/recibir');
   await req('GET', '/api/reportes/resumen');
   const tareas = (await req('GET', '/api/tareas?siniestro_id=' + s.id)).data;
-  assert.ok(!tareas.some(t => t.disparador === 'reingreso_90pct'), 'ya tiene cita agendada, no debe generar el aviso');
+  assert.ok(!tareas.some(t => t.disparador === 'revisar_lista_reparar'), 'ya tiene cita agendada, no debe generar el aviso');
 });
 
 test('FLUJO-5: el checklist de calidad ya lo puede capturar Alejandra, Daniela y Vanessa, no solo Beto/Orlando', async () => {

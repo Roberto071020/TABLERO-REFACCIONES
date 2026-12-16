@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { requireAuth, requireRole } = require('../auth');
+const { requireAuth, requireRole, requireRoleOCubreDani } = require('../auth');
 const { registrarAuditoria, verificarCorreosPendientes, VENTANA_OPERATIVA_DESDE, aplicaVentanaOperativa } = require('../utils');
 const router = express.Router();
 
@@ -75,7 +75,7 @@ router.get('/generar-borrador/:pedidoId', requireAuth, (req, res)=>{
 
 // Aprobar y registrar (F-15: guarda proveedor_id explícito, evitando el cruce entre proveedores del reporte).
 // Requerimiento de Daniela: la aprobación de correos es exclusiva de su rol (operativo) y de admin.
-router.post('/', requireAuth, requireRole('operativo','admin'), (req, res)=>{
+router.post('/', requireAuth, requireRoleOCubreDani('operativo','admin'), (req, res)=>{
   const b = req.body;
   if(!b.pedido_id) return res.status(400).json({ error:'Falta pedido_id.' });
   const pedido = db.prepare('SELECT * FROM pedidos WHERE id = ?').get(b.pedido_id);
@@ -183,7 +183,7 @@ router.get('/:id', requireAuth, (req, res)=>{
 
 // Aprobar (y opcionalmente ajustar) un correo preparado automáticamente. Exclusivo de Daniela (operativo) y admin.
 // Nunca se envía de verdad — sigue siendo modo borrador/sandbox, igual que el resto del sistema.
-router.patch('/:id/aprobar', requireAuth, requireRole('operativo','admin'), (req, res)=>{
+router.patch('/:id/aprobar', requireAuth, requireRoleOCubreDani('operativo','admin'), (req, res)=>{
   const com = db.prepare('SELECT * FROM comunicaciones WHERE id = ?').get(req.params.id);
   if(!com) return res.status(404).json({ error:'Comunicación no encontrada.' });
   if(!req.body.destinatarios && !com.destinatarios) return res.status(400).json({ error:'Falta indicar el destinatario antes de aprobar.' });
@@ -203,7 +203,7 @@ router.patch('/:id/aprobar', requireAuth, requireRole('operativo','admin'), (req
 // igual que aprobar. Solo funciona si Roberto ya configuró GMAIL_USER/GMAIL_APP_PASSWORD en el
 // servidor; mientras no estén, responde 503 con un mensaje claro y el correo se queda en
 // 'aprobado' para que se pueda seguir copiando y pegando a mano, como siempre.
-router.post('/:id/enviar', requireAuth, requireRole('operativo','admin'), async (req, res)=>{
+router.post('/:id/enviar', requireAuth, requireRoleOCubreDani('operativo','admin'), async (req, res)=>{
   const { configurado, enviarCorreo } = require('../correoSaliente');
   const com = db.prepare('SELECT * FROM comunicaciones WHERE id = ?').get(req.params.id);
   if(!com) return res.status(404).json({ error:'Comunicación no encontrada.' });
@@ -228,7 +228,7 @@ router.post('/:id/enviar', requireAuth, requireRole('operativo','admin'), async 
 });
 
 // Descartar un correo preparado automáticamente (ej. caso ANA de pago de daños, o ya no aplica). Exclusivo de Daniela/admin.
-router.patch('/:id/descartar', requireAuth, requireRole('operativo','admin'), (req, res)=>{
+router.patch('/:id/descartar', requireAuth, requireRoleOCubreDani('operativo','admin'), (req, res)=>{
   const com = db.prepare('SELECT * FROM comunicaciones WHERE id = ?').get(req.params.id);
   if(!com) return res.status(404).json({ error:'Comunicación no encontrada.' });
   db.prepare(`UPDATE comunicaciones SET estado='descartado' WHERE id=?`).run(com.id);

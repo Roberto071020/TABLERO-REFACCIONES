@@ -129,6 +129,7 @@ app.use('/api/externo', require('./routes/consultaExterna'));
 app.use('/api/actualizacion-unidades', require('./routes/actualizacionUnidades'));
 // Fotos de la unidad (4-nov-2026): recepción y avance por etapa, visibles y descargables para todos.
 app.use('/api/fotos', require('./routes/fotos'));
+app.use('/api/citas-reparacion', require('./routes/citasReparacion')); // 16-dic-2026: Lista para reparar + Citas a reparación
 app.use('/api/mensajes-clientes', require('./routes/mensajesClientes')); // 16-dic-2026: mensajes a clientes (Vanessa, Ale y Dani)
 app.use('/api/inicio-alejandra', require('./routes/inicioAlejandra')); // 5-nov-2026: pantalla de inicio de Alejandra
 app.use('/api/inicio-daniela', require('./routes/inicioDaniela')); // 6-nov-2026: pantalla de inicio de Daniela

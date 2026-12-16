@@ -33,10 +33,16 @@ function entradaRemotaVanessa(u, fecha = hoyMX()){ return esSC() && fecha <= VAN
 function entradaRemota(u, fecha = hoyMX()){ return (esSC() && fecha >= DESDE && fecha <= HASTA && esDaniela(u)) || entradaRemotaVanessa(u, fecha); }
 function cubrePiezas(u, fecha){ return activo(fecha) && !!u && CUBREN_PIEZAS.includes(u.rol_base || u.rol); }
 function atiendeClientes(u, fecha){ return activo(fecha) && esDaniela(u); }
+// 16-dic-2026 (Orlando, correo "CAMBIOS SC CONTROL", aprobado por Roberto): "durante el tiempo de ausencia de Daniela,
+// pueda tener acceso al área de proveedores, para darle seguimiento a los siniestros". Orlando entra a Proveedores,
+// Piezas recibidas, Incidencias, Correos pendientes, Carga masiva y al módulo de refacciones de Dani hasta el 31-dic.
+const ORLANDO_PROV_HASTA = process.env.ORLANDO_PROVEEDORES_HASTA || '2026-12-31';
+function cubreProveedores(u, fecha = hoyMX()){ return esSC() && fecha <= ORLANDO_PROV_HASTA && !!u && (u.rol_base || u.rol) === 'orlando'; }
 // Lo que el tablero necesita saber en pantalla (se agrega a /api/auth/me).
 function banderas(u){
+  if(cubreProveedores(u)) return { cubre_proveedores: true, proveedores_hasta: ORLANDO_PROV_HASTA };
   if(entradaRemotaVanessa(u)) return { entrada_remota: true, remoto_hasta: VANESSA_HASTA };
   if(!activo()) return {};
   return { entrada_remota: entradaRemota(u), cubre_piezas: cubrePiezas(u), atiende_clientes: atiendeClientes(u), remoto_hasta: HASTA };
 }
-module.exports = { VANESSA_HASTA, entradaRemotaVanessa, DESDE, DESDE_TRABAJO, HASTA, EMAIL, activo, entradaRemota, cubrePiezas, atiendeClientes, banderas };
+module.exports = { ORLANDO_PROV_HASTA, cubreProveedores, VANESSA_HASTA, entradaRemotaVanessa, DESDE, DESDE_TRABAJO, HASTA, EMAIL, activo, entradaRemota, cubrePiezas, atiendeClientes, banderas };
