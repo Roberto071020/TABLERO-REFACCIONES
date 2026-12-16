@@ -12,6 +12,9 @@ const fs = require('node:fs');
 const TEST_DB = path.join(__dirname, '..', 'data', 'test.db');
 if(fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
 process.env.TEST_DB_PATH = TEST_DB;
+// 16-dic-2026: los candados nuevos de la entrega (fotos, calidad por otra persona, fecha) se prueban en
+// tests/mensajes-clientes-16dic.test.js; aquí se apagan para seguir probando las reglas anteriores.
+process.env.CANDADOS_ENTREGA = '0';
 
 const app = require('../server/index');
 // 3-dic-2026: estas pruebas revisan lo que el rol 'operativo' NO puede hacer usando a Daniela; desde hoy ella es

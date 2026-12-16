@@ -8,6 +8,9 @@ const fs = require('node:fs');
 const TEST_DB = path.join(__dirname, '..', 'data', 'test-inicio-alejandra.db');
 for(const f of [TEST_DB, TEST_DB + '-wal', TEST_DB + '-shm']) if(fs.existsSync(f)) fs.unlinkSync(f);
 process.env.TEST_DB_PATH = TEST_DB;
+// 16-dic-2026: los candados nuevos de la entrega (fotos, calidad por otra persona, fecha) se prueban en
+// tests/mensajes-clientes-16dic.test.js; aquí se apagan para seguir probando las reglas anteriores.
+process.env.CANDADOS_ENTREGA = '0';
 // La línea base automática (lunes 9-nov-2026) se apaga en estas pruebas; se prueba aparte, llamándola directo.
 process.env.LINEA_BASE_ALEJANDRA = '9999-12-31';
 

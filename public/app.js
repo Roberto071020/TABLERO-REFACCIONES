@@ -438,6 +438,7 @@ async function render(){
     else if(state.view==='agenda') app.innerHTML = await viewAgenda(); // 12-dic-2026
     // 3-dic-2026: Daniela desde casa (15-31 dic): Beto y Ale revisan piezas; Dani atiende los avisos a clientes.
     else if(state.view==='revision-piezas') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewRevisionPiezas(null);
+    else if(state.view==='mensajes-clientes') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewMensajesClientes(); // 16-dic-2026
     else if(state.view==='clientes-ale') app.innerHTML = `<button class="btn ghost small" onclick="goTo('inicio')">← Volver a mi inicio</button>` + await viewInicioAlejandra();
     else if(state.view==='kanban') app.innerHTML = await viewKanban();
     else if(state.view==='autosurtidos') app.innerHTML = await viewAutosurtidos();
@@ -1212,6 +1213,54 @@ function linkWhatsappSegunDispositivo(link){
   return m ? `https://wa.me/${m[1]}${m[2] ? '?text=' + m[2] : ''}` : link;
 }
 
+/* ===================== Mensajes a clientes (16-dic-2026) =====================
+   Roberto: "que la indicación sea para Vanessa pero también la puedan ver Ale y Dani (prefiero tener más personas vigilando
+   esto)". Misma lista y mismos botones que "Avisar al cliente" del inicio de Ale; quien lo manda queda registrado y sale
+   de la lista de las tres. Con 2 h sin salir les llega aviso a las tres; con 4 h, a Roberto (server/mensajesClientes.js). */
+function puedeMensajesClientes(){
+  return !!currentUser && (['vanessa','atencion_cliente','operativo','admin','jefe'].includes(currentUser.rol) || currentUser.rol_base === 'operativo');
+}
+function botonMensajesClientes(){
+  if(!puedeMensajesClientes()) return '';
+  setTimeout(pintarConteoMensajes, 0);
+  return `<button class="btn" style="width:100%;margin-bottom:8px;background:#16a34a;" onclick="goTo('mensajes-clientes')">💬 Mensajes a clientes <span id="conteoMensajes"></span></button>`;
+}
+async function pintarConteoMensajes(){
+  const el = document.getElementById('conteoMensajes'); if(!el) return;
+  try{
+    const d = await api('GET', '/api/mensajes-clientes', null, { silent:true });
+    const n = d.tarjetas.length, atrasados = d.tarjetas.filter(t => t.horas_pendiente >= 2).length;
+    el.innerHTML = n ? `(${n}${atrasados ? ` · ${atrasados} atrasado${atrasados === 1 ? '' : 's'}` : ''})` : '✅';
+  }catch(e){}
+}
+const MSG_SECCIONES = [
+  { k:'retraso', titulo:'Se pasó su fecha', ayuda:'Se le prometió para hoy o antes y no está lista. Escríbele y dale la nueva fecha que confirme Beto.', tipos:['retraso'] },
+  { k:'aviso', titulo:'Avisos de su unidad', ayuda:'Su unidad avanzó: mándale el mensaje (ya va escrito).', tipos:['aviso'] },
+  { k:'seguimiento', titulo:'Seguimiento', ayuda:'Más de 3 días sin saber nada de su unidad.', tipos:['seguimiento'] },
+  { k:'datos', titulo:'Falta el teléfono', ayuda:'El mensaje está listo pero no tenemos su teléfono. Búscalo y escríbelo aquí.', tipos:['sin_datos'] },
+];
+async function viewMensajesClientes(){
+  const d = await api('GET', '/api/mensajes-clientes');
+  ALE.tarjetas = d.tarjetas; // mismos botones que el inicio de Ale (aleEnviarWhatsapp, aleYaAvisado, aleAvisarRetraso...)
+  const atrasados = d.tarjetas.filter(t => t.horas_pendiente >= 2).length;
+  const tarjeta = (t, i) => {
+    const h = t.horas_pendiente || 0;
+    const reloj = `<div style="margin:-4px 0 8px;"><span class="badge ${h >= 4 ? 'rojo' : h >= 2 ? 'ambar' : 'gris'}">⏱ ${h < 1 ? 'Recién salió' : `Lleva ${Math.floor(h)} h sin enviarse`}</span></div>`;
+    return aleTarjetaHtml(t, i).replace('<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">', reloj + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">');
+  };
+  const secciones = MSG_SECCIONES.map(sec => {
+    const items = d.tarjetas.map((t, i) => ({ t, i })).filter(x => sec.tipos.includes(x.t.tipo));
+    if(!items.length) return '';
+    return `<div style="margin-top:18px;"><h3 style="margin:0 0 2px;">${sec.titulo} <span class="badge gris">${items.length}</span></h3>
+      <p class="subtle" style="margin:0 0 6px;">${sec.ayuda}</p>${items.map(x => tarjeta(x.t, x.i)).join('')}</div>`;
+  }).join('');
+  const esVane = currentUser && currentUser.rol === 'vanessa';
+  return `<h2 style="margin-bottom:4px;">💬 Mensajes a clientes</h2>
+  <p class="subtle" style="margin-top:0;">${esVane ? 'Tú eres la responsable de que cada cliente reciba su mensaje.' : 'Vane es la responsable; si ves uno pendiente, también lo puedes mandar.'}
+    Toca <b>Enviar WhatsApp</b>: se abre con el mensaje ya escrito, solo dale enviar y confirma aquí. Si pasan 2 horas sin enviarse les llega un aviso a Vane, Ale y Dani; a las 4 horas le llega a Roberto.</p>
+  ${atrasados ? `<div class="section" style="margin:8px 0;padding:10px;border-left:4px solid #dc2626;">⚠️ <b>${atrasados} mensaje${atrasados === 1 ? '' : 's'} con más de 2 horas sin enviarse.</b> Empieza por esos.</div>` : ''}
+  ${secciones || '<div class="empty" style="margin-top:12px;">🎉 Todos los clientes tienen su mensaje al día.</div>'}`;
+}
 async function viewInicioAlejandra(){
   // 4-dic-2026 (Pits Boca, Roberto: "tú revisas los daños y tomas las fotos ... y Melany arma el expediente y me lo manda
   // para valuar"): si el servidor le permite a este usuario la captura (solo en Pits Boca), le sale la sección de
@@ -1236,6 +1285,7 @@ async function viewInicioAlejandra(){
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre) || 'Alejandra')} 👋</h2>
   <p class="subtle" style="margin-top:0;">Esto es lo que tienes que hacer hoy, en este orden. Toca el botón de cada unidad y sigue los pasos.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
+  ${state.view === 'inicio' ? botonMensajesClientes() : '' /* 16-dic-2026 */}
   ${/* 3-dic-2026: 15-31 dic, Ale y Beto revisan las piezas (Daniela desde casa) */ currentUser && currentUser.cubre_piezas ? `<button class="btn" style="width:100%;margin:6px 0 8px;background:#2563eb;" onclick="goTo('revision-piezas')">📦 Revisar piezas que llegan</button>` : ''}
   ${seccionPorRetirar()}
   ${seccionAvisosCliente()}
@@ -1592,9 +1642,18 @@ let ALE_ENT = null;
 async function aleEntregar(id){
   try{
     const s = await api('GET', '/api/siniestros/' + id);
+    // 16-dic-2026: antes de llenar la entrega, ver si falta algo (fotos de la unidad limpia, calidad por otra persona).
+    const pe = await api('GET', `/api/siniestros/${id}/puede-entregar`, null, { silent: true }).catch(() => null);
+    if(pe && !pe.puede){
+      showModal(`<h3>Todavía no se puede entregar</h3><p class="subtle" style="margin-top:0;">${esc(s.vehiculo || '')} · ${esc(s.placas || '')}</p>
+        ${pe.faltan.map(f => `<div class="section" style="margin:6px 0;padding:10px;border-left:4px solid #dc2626;">${esc(f.texto)}</div>`).join('')}
+        <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Entendido</button>
+        ${pe.faltan.some(f => f.codigo === 'FOTOS_TERMINADO') ? `<button class="btn" onclick="closeModal();goSiniestro(${id})">📷 Subir fotos (etapa Terminado)</button>` : ''}</div>`);
+      return;
+    }
     // 30-nov-2026: avisos del taller que el cliente todavía no contesta (batería, llantas...).
     const hz = await api('GET', '/api/hallazgos-cliente?siniestro_id=' + id, null, { silent: true }).catch(() => ({ avisos: [] }));
-    ALE_ENT = { id, s, hallazgos: hz.avisos || [], d: { receptor: s.cliente_nombre || '', ine: '', deducible: s.deducible_aplica ? '' : 'no_aplica', km: '', gasolina: '', llaves: '', finiquito: '', encuesta: '', correo: s.cliente_correo || '', motivo: '', pendiente: '', vale: '' } };
+    ALE_ENT = { id, s, riesgo: (pe && pe.riesgo_encuesta) || [], hallazgos: hz.avisos || [], d: { receptor: s.cliente_nombre || '', ine: '', deducible: s.deducible_aplica ? '' : 'no_aplica', km: '', gasolina: '', llaves: '', finiquito: '', encuesta: '', correo: s.cliente_correo || '', motivo: '', pendiente: '', vale: '' } };
     aleEntregarPaso();
   }catch(e){}
 }
@@ -1615,6 +1674,7 @@ function aleEntregarPaso(){
     ${fila(s.deducible_aplica ? 5 : 4, 'Gasolina al entregar', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${ALE_GASOLINA.map(g => opc('gasolina', g, g)).join(' ')}</div>`)}
     ${fila(s.deducible_aplica ? 6 : 5, '¿Se le entregaron las llaves?', `<div style="display:flex;gap:6px;">${opc('llaves','1','Sí')} ${opc('llaves','0','No')}</div>`)}
     ${fila(s.deducible_aplica ? 7 : 6, '¿Firmó el finiquito?', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${opc('finiquito','firmado','Sí, firmó')} ${opc('finiquito','inconformidad_abierta','No, tiene una inconformidad')}</div>`)}
+    ${esGnp && (ALE_ENT.riesgo || []).length ? `<div class="section" style="margin:0 0 10px;padding:10px;border-left:4px solid #dc2626;">⚠️ <b>Cuidado con la encuesta:</b> este cliente ${esc(ALE_ENT.riesgo.join(', '))}. Pregúntale directamente si se va contento; si algo no le gustó, marca "No" y no le menciones la encuesta.</div>` : '' /* 16-dic-2026 */}
     ${esGnp ? fila(s.deducible_aplica ? 8 : 7, '¿Se va conforme con la reparación y la atención?', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${opc('encuesta','enviada','Sí, conforme')} ${opc('encuesta','no_solicitar','No, algo no le gustó')}</div>
       ${d.encuesta === 'enviada' ? `<div class="subtle" style="margin:8px 0 4px;">Confirma su correo: ahí le llega la encuesta de GNP en 1 o 2 días. Pídele que la conteste y que revise también su correo no deseado.</div><input id="ale_ent_correo" type="email" placeholder="correo del cliente" value="${esc(d.correo)}">` : ''}
       ${d.encuesta === 'no_solicitar' ? `<div class="subtle" style="margin:8px 0 4px;"><b>No le menciones la encuesta.</b> Trata de resolverlo antes de que se vaya; a Roberto le aparece en su inicio.</div><textarea id="ale_ent_motivo" placeholder="¿Qué no le gustó?">${esc(d.motivo)}</textarea>` : ''}`) : ''}
@@ -2177,8 +2237,9 @@ async function viewInicioDaniela(){
   <p class="subtle" style="margin-top:0;">Aquí solo está lo que sigue pendiente de refacciones, en el orden en que conviene hacerlo. Si una unidad no aparece, sus refacciones están completas.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
   ${/* 3-dic-2026 (Roberto: "que Dani tenga acceso al panorama general del CDR igual que yo") */ currentUser && currentUser.supervisa ? `<button class="btn secondary" style="width:100%;margin-bottom:8px;" onclick="state.resumenCompleto=true;render();">📊 Panorama general del CDR</button>` : ''}
-  ${currentUser && currentUser.atiende_clientes ? `<button class="btn" style="width:100%;margin-bottom:8px;background:#16a34a;" onclick="goTo('clientes-ale')">💬 Avisos a clientes</button>
-    <p class="subtle" style="margin:-2px 0 10px;text-align:center;">Hasta el 31 de diciembre tú das el seguimiento a clientes; Beto y Ale revisan las piezas que llegan.</p>` : ''}
+  ${botonMensajesClientes() /* 16-dic-2026: los mensajes a clientes los lleva Vane; Dani y Ale también los ven */}
+  ${currentUser && currentUser.atiende_clientes ? `<button class="btn secondary" style="width:100%;margin-bottom:8px;" onclick="goTo('clientes-ale')">📋 Pendientes de clientes de Ale (entregas, citas)</button>
+    <p class="subtle" style="margin:-2px 0 10px;text-align:center;">Hasta el 31 de diciembre tú cubres a Ale con los clientes; Beto y Ale revisan las piezas que llegan.</p>` : ''}
   ${seccionPorRetirar()}
   <button class="btn" style="width:100%;margin-bottom:12px;" onclick="danLlegoPieza()">📦 Llegó una pieza</button>
   <div class="grid-cards">
@@ -2343,6 +2404,7 @@ async function viewInicioOrlando(){
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre) || 'Orlando')} 👋</h2>
   <p class="subtle" style="margin-top:0;">Esto es lo que tienes que hacer, en este orden. Toca el botón de cada unidad.</p>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
+  ${currentUser && currentUser.rol === 'vanessa' ? botonMensajesClientes() : '' /* 16-dic-2026: Vane es la responsable de los mensajes a clientes */}
   <button class="btn secondary" style="width:100%;margin:4px 0 8px;" onclick="abrirAvisoCliente()">📣 Aviso al cliente (batería, llantas…)</button>
   <div class="grid-cards">
     ${tarjetaNumeroInicio(n.revisar, 'Por revisar', n.revisar ? 'ambar' : 'verde', 'revisar')}
@@ -2693,6 +2755,7 @@ async function viewInicioRoberto(){
     <button class="btn secondary" onclick="window.open('/reporte-dia.html?tipo=corte', '_blank')">🕒 Corte de las 3</button>
   </div>
   <div id="avisosPush"></div>${(setTimeout(pintarAvisosPush, 0), '')}
+  ${botonMensajesClientes() /* 16-dic-2026: Roberto ve lo mismo que Vane, Ale y Dani */}
   ${seccionPorRetirar()}
   <div class="grid-cards">
     ${tarjetaNumeroInicio(n.por_valuar, 'Por valuar', n.por_valuar ? 'ambar' : 'verde', 'por-valuar')}

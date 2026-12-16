@@ -24,13 +24,19 @@ const esSC = () => { try{ return !!require('./taller').esSC; }catch(e){ return f
 // Modalidad de trabajo (Beto/Ale revisan piezas, Dani atiende clientes): del 4 al 31 de diciembre.
 function activo(fecha = hoyMX()){ return esSC() && fecha >= DESDE_TRABAJO && fecha <= HASTA; }
 const esDaniela = u => !!u && String(u.email || '').toLowerCase() === EMAIL;
+// 16-dic-2026 (Roberto: Vanessa "regresa el 28 pero está trabajando desde casa, no registra entrada al tablero porque no se
+// lo permite por ubicación"): misma excepción que Dani, para Vanessa (rol 'vanessa') hasta el 27 de diciembre.
+const VANESSA_HASTA = process.env.REMOTO_VANESSA_HASTA || '2026-12-27';
+const esVanessa = u => !!u && (u.rol_base || u.rol) === 'vanessa';
+function entradaRemotaVanessa(u, fecha = hoyMX()){ return esSC() && fecha <= VANESSA_HASTA && esVanessa(u); }
 // Entrada de Dani desde casa: del 15 al 31 de diciembre.
-function entradaRemota(u, fecha = hoyMX()){ return esSC() && fecha >= DESDE && fecha <= HASTA && esDaniela(u); }
+function entradaRemota(u, fecha = hoyMX()){ return (esSC() && fecha >= DESDE && fecha <= HASTA && esDaniela(u)) || entradaRemotaVanessa(u, fecha); }
 function cubrePiezas(u, fecha){ return activo(fecha) && !!u && CUBREN_PIEZAS.includes(u.rol_base || u.rol); }
 function atiendeClientes(u, fecha){ return activo(fecha) && esDaniela(u); }
 // Lo que el tablero necesita saber en pantalla (se agrega a /api/auth/me).
 function banderas(u){
+  if(entradaRemotaVanessa(u)) return { entrada_remota: true, remoto_hasta: VANESSA_HASTA };
   if(!activo()) return {};
   return { entrada_remota: entradaRemota(u), cubre_piezas: cubrePiezas(u), atiende_clientes: atiendeClientes(u), remoto_hasta: HASTA };
 }
-module.exports = { DESDE, DESDE_TRABAJO, HASTA, EMAIL, activo, entradaRemota, cubrePiezas, atiendeClientes, banderas };
+module.exports = { VANESSA_HASTA, entradaRemotaVanessa, DESDE, DESDE_TRABAJO, HASTA, EMAIL, activo, entradaRemota, cubrePiezas, atiendeClientes, banderas };

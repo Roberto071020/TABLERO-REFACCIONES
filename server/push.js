@@ -280,9 +280,17 @@ const piezasEntregadas = db => pendientesDaniela(db).filter(a => a.clave.startsW
 const avisosClientes = db => pendientesAlejandra(db).filter(a => a.clave.startsWith('lista-') || a.clave.startsWith('reing-'));
 // 12-dic-2026: agenda de revisiones -> a Orlando le avisa la cita nueva que le agendan y cuando llega el carro.
 const conAgenda = fuente => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(require('./agendaRevisiones').pushOrlando(db)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
-const FUENTES = { orlando: conAgenda(conPatio(pendientesOrlando, P.pushOrlando)), atencion_cliente: conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas),
-  operativo: conPeriodoRemoto(conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'), avisosClientes),
-  beto: conPeriodoRemoto(conParticulares(fuenteBeto, 'beto'), piezasEntregadas), admin: fuenteAdmin, jefe: pendientesRoberto, tecnico: pendientesTecnico };
+// 16-dic-2026 (Roberto: "que la indicación sea para Vanessa pero también la puedan ver Ale y Dani"): mensajes al cliente
+// con 2 h sin salir -> a las tres; con 4 h -> a Roberto, junto con los pendientes de 2+ días vencidos y los clientes GNP
+// en riesgo antes de entregar (ver server/mensajesClientes.js).
+const MC = () => require('./mensajesClientes');
+const conMensajes = fuente => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(MC().pushEquipo(db)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
+const fuenteVanessa = db => { try{ return MC().pushEquipo(db); }catch(e){ return []; } };
+const conVigilanciaRoberto = fuente => db => { let l = fuente(db); try{ l = l.concat(MC().pushRoberto(db), MC().vencidosRoberto(db), MC().pushRiesgoRoberto(db)); }catch(e){} return l; };
+const FUENTES = { orlando: conAgenda(conPatio(pendientesOrlando, P.pushOrlando)), atencion_cliente: conMensajes(conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas)),
+  operativo: conMensajes(conPeriodoRemoto(conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'), avisosClientes)),
+  beto: conPeriodoRemoto(conParticulares(fuenteBeto, 'beto'), piezasEntregadas), admin: conVigilanciaRoberto(fuenteAdmin), jefe: pendientesRoberto, tecnico: pendientesTecnico,
+  vanessa: fuenteVanessa };
 
 // ---- Horario laboral (12-nov-2026, Roberto: "nada fuera de días u horarios laborales"; eligió L-V 9-7, Sáb 9-2).
 // Fuera de horario no se manda nada; lo que surja se avisa al abrir (agrupado si son más de 3).
@@ -354,6 +362,8 @@ async function barrido(db, { enviar = enviarReal, ahora = new Date() } = {}){
   try{
     // 10-dic-2026: antes de recordar, se cierran solos los pendientes que ya se cumplieron (ver server/tareasAuto.js).
     try{ require('./tareasAuto').revisarCierres(db); }catch(e){ console.error('[push] cierres', e && e.message); }
+    // 16-dic-2026: anota desde cuándo está pendiente cada mensaje al cliente (ver server/mensajesClientes.js).
+    try{ require('./mensajesClientes').vigilar(db, ahora); }catch(e){ console.error('[push] mensajes', e && e.message); }
     const usuarios = db.prepare(`SELECT DISTINCT u.id, u.rol FROM usuarios u JOIN push_suscripciones p ON p.usuario_id = u.id WHERE u.activo = 1`).all();
     const porRol = {}; // la misma lista sirve para todos los usuarios del mismo rol en este barrido
     for(const u of usuarios){
@@ -372,7 +382,7 @@ async function barrido(db, { enviar = enviarReal, ahora = new Date() } = {}){
       if(!nuevos.length) continue;
       // Se marcan antes de enviar: si el envío falla no se reintenta en cada barrido (lo sigue viendo en pantalla).
       marcarAvisados(db, u.id, nuevos.map(p => p.clave));
-      const esDiario = p => p.tag === 'tareas-dia' || p.tag === 'fechas-dia'; // 9-dic-2026: los recordatorios diarios van aparte, nunca en el resumen
+      const esDiario = p => p.tag === 'tareas-dia' || p.tag === 'fechas-dia' || p.tag === 'vencidos-dia'; // 16-dic-2026: vencidos de Roberto // 9-dic-2026: los recordatorios diarios van aparte, nunca en el resumen
       const diario = nuevos.filter(esDiario), resto = nuevos.filter(p => !esDiario(p));
       const avisos = diario.concat(resto.length > MAX_AVISOS_SUELTOS
         ? [{ titulo:`📋 Tienes ${resto.length} pendientes nuevos`, cuerpo: resto.slice(0, 3).map(p => p.titulo.replace(/^\S+\s/, '')).join(', ') + '…', tag:'resumen' }]

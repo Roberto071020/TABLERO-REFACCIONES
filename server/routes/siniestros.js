@@ -681,11 +681,26 @@ router.patch('/:id/entrega', requireAuth, requireRole('operativo','atencion_clie
     return res.status(400).json({ error:'No se puede registrar la entrega: el control de calidad todavía no está aprobado/liberado.' });
   }
   const fecha = req.body.fecha_entrega_real || new Date().toISOString().slice(0,10);
+  // 16-dic-2026: candados de la entrega (fotos de la unidad limpia, calidad por otra persona, sin fecha hacia atrás).
+  const faltan = require('../candadosEntrega').faltantes(db, s, req.session.user, fecha);
+  if(faltan.length) return res.status(400).json({ error:'No se puede registrar la entrega: ' + faltan.map(x => x.texto).join(' '), faltan });
   // Registrar/editar la entrega es una decisión fresca: si antes se había bloqueado el archivo automático, se reactiva.
   db.prepare("UPDATE siniestros SET fecha_entrega_real=?, no_auto_archivar=0, actualizado_en=datetime('now') WHERE id=?").run(fecha, s.id);
   registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id: s.id, accion:'entrega_registrada', campo:'fecha_entrega_real',
     valor_anterior: s.fecha_entrega_real, valor_nuevo: fecha, usuario:req.session.user });
   res.json(db.prepare('SELECT * FROM siniestros WHERE id = ?').get(s.id));
+});
+
+// 16-dic-2026: lo que falta para poder entregar (la pantalla lo pregunta antes de abrir el paso a paso de la entrega).
+router.get('/:id/puede-entregar', requireAuth, (req, res)=>{
+  const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
+  if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
+  const hoy = new Date(Date.now() - 6 * 3600000).toISOString().slice(0,10);
+  const faltan = require('../candadosEntrega').faltantes(db, s, req.session.user, hoy);
+  if(s.estado_calidad !== 'liberado') faltan.unshift({ codigo:'CALIDAD', texto:'La revisión de calidad todavía no está liberada.' });
+  const MC = require('../mensajesClientes');
+  res.json({ puede: !faltan.length, faltan, riesgo_encuesta: MC.riesgoEncuesta(db, s),
+    fotos_terminado: require('../candadosEntrega').fotosTerminado(db, s.id), fotos_minimas: require('../candadosEntrega').FOTOS_TERMINADO_MINIMAS });
 });
 
 // Requerimientos de Daniela — Cierre de siniestro condicionado.

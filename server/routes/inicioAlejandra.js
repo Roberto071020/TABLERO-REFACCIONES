@@ -6,7 +6,9 @@ const { verificarReingreso90Porciento } = require('../utils');
 const inicio = require('../inicioAlejandra');
 const router = express.Router();
 
-const ROLES = ['atencion_cliente', 'admin', 'jefe'];
+// 16-dic-2026: Vanessa (responsable de los mensajes a clientes) y Daniela también confirman avisos desde aquí
+// (ver server/mensajesClientes.js).
+const ROLES = ['atencion_cliente', 'admin', 'jefe', 'vanessa', 'operativo'];
 
 function responderError(res, e){
   res.status(e.status || 500).json({ error: e.message, codigo: e.codigo, fotos: e.fotos });
