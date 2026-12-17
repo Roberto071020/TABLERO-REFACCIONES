@@ -59,6 +59,8 @@ const RUTAS = {
   'vales-pendientes':'valesPendientes', 'autosurtido-piezas':'autosurtidoPiezas', 'actualizacion-unidades':'actualizacionUnidades',
   fotos:'fotos', 'inicio-alejandra':'inicioAlejandra', 'inicio-daniela':'inicioDaniela', 'inicio-orlando':'inicioOrlando',
   'inicio-roberto':'inicioRoberto', detenidas:'detenidas', llegada:'llegada', calidad:'calidad', 'whatsapp-manual':'whatsappBandejaManual', particulares:'particulares', retiros:'retiros',
+  // 16-dic-2026: agenda de revisiones, citas a reparación y mensajes a clientes.
+  'agenda-revisiones':'agendaRevisiones', 'citas-reparacion':'citasReparacion', 'mensajes-clientes':'mensajesClientes',
 };
 for(const [ruta, archivo] of Object.entries(RUTAS)) router.use('/' + ruta, require('./' + archivo));
 

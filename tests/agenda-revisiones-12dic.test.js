@@ -60,7 +60,7 @@ test('tránsito: basta nombre, teléfono y vehículo; sin traslapes; daño fuert
   const v = (await ale('GET', `/api/agenda-revisiones?desde=${LUNES}&dias=1`)).data;
   const h = v.dias[0].horarios;
   assert.ok(h.find(x => x.hora === '11:30').ocupado && h.find(x => x.hora === '11:30').continua);
-  assert.equal(v.dias[0].libres, 12 - 5);
+  assert.equal(v.dias[0].libres, 14 - 5); // 16-dic-2026: entre semana ya empieza a las 9:00 (14 horarios)
 });
 
 test('Orlando agenda unidades en piso; llegó y aviso al celular de Orlando', async () => {

@@ -10,8 +10,9 @@
 //   -> Para agendar basta nombre, teléfono y vehículo del cliente (el siniestro se completa después).
 //   -> Cuando llega el carro, Alejandra marca "Llegó" y a Orlando le llega el aviso.
 
+// 16-dic-2026 (Roberto: "Los horarios de revisión deben poder empezar a las 9 am"): entre semana desde las 9:00.
 const HORAS = {
-  semana: ['10:00','10:30','11:00','11:30','12:00','12:30','13:00','13:30','15:00','15:30','16:00','16:30'],
+  semana: ['09:00','09:30','10:00','10:30','11:00','11:30','12:00','12:30','13:00','13:30','15:00','15:30','16:00','16:30'],
   sabado: ['09:00','09:30','10:00','10:30','11:00','11:30']
 };
 const ACTIVAS = ['agendada', 'llego'];
@@ -76,16 +77,19 @@ function ocupados(db, fecha, excepto){
 }
 
 // Revisa que el horario exista, no sea pasado y esté libre. Lanza error con mensaje para la pantalla.
-function validarHorario(db, fecha, hora, duracion, excepto, ahora = new Date()){
+// 16-dic-2026 (Roberto: "A las 9 y necesito la dejes agendada"): Roberto (admin) puede agendar fuera de los horarios
+// fijos (p. ej. 9:00 entre semana); se sigue revisando que no sea domingo, que no haya pasado y que no choque con otra cita.
+function validarHorario(db, fecha, hora, duracion, excepto, ahora = new Date(), fueraDeHorario = false){
   const err = m => Object.assign(new Error(m), { status:400 });
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) throw err('Elige el día.');
   const horas = horasDelDia(fecha);
   if(!horas.length) throw err('El domingo no se agendan revisiones.');
-  if(!horas.includes(hora)) throw err('Ese horario no está disponible para revisiones.');
+  if(fueraDeHorario && !/^([01]\d|2[0-3]):(00|30)$/.test(String(hora || ''))) throw err('Escribe la hora en punto o y media (por ejemplo 09:00).');
+  if(!fueraDeHorario && !horas.includes(hora)) throw err('Ese horario no está disponible para revisiones.');
   const hoy = hoyMx(ahora);
   if(fecha < hoy || (fecha === hoy && hora < horaMx(ahora))) throw err('Ese horario ya pasó.');
   const necesita = bloques(hora, duracion);
-  if(necesita.some(h => !horas.includes(h))) throw err('Un daño fuerte ocupa la hora completa: ese horario es el último del bloque. Elige otro.');
+  if(!fueraDeHorario && necesita.some(h => !horas.includes(h))) throw err('Un daño fuerte ocupa la hora completa: ese horario es el último del bloque. Elige otro.');
   const oc = ocupados(db, fecha, excepto);
   if(necesita.some(h => oc.has(h))) throw err('Ese horario ya está ocupado. Elige otro.');
 }
@@ -124,7 +128,9 @@ function agendar(db, b, usuario, ahora = new Date()){
   // la cita (nombre, teléfono, vehículo, siniestro o una nota).
   if(tipo === 'transito' && !sid && ![datos.cliente_nombre, datos.cliente_telefono, datos.vehiculo, datos.numero_siniestro, datos.notas].some(Boolean))
     throw err('Escribe al menos un dato para saber de quién es la cita (nombre, teléfono, vehículo o una nota).');
-  validarHorario(db, b.fecha, b.hora, duracion, null, ahora);
+  const fuera = !!(b.fuera_de_horario && usuario && usuario.rol === 'admin');
+  validarHorario(db, b.fecha, b.hora, duracion, null, ahora, fuera);
+  if(fuera && !horasDelDia(b.fecha).includes(b.hora)) datos.notas = ['Fuera de horario (lo agendó Roberto).', datos.notas].filter(Boolean).join(' ');
   const info = db.prepare(`INSERT INTO agenda_revisiones (fecha, hora, duracion, tipo, siniestro_id, cliente_nombre, cliente_telefono, vehiculo, aseguradora, numero_siniestro, notas, creado_por, creado_por_nombre, creado_por_rol)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(b.fecha, b.hora, duracion, tipo, sid, datos.cliente_nombre, datos.cliente_telefono, datos.vehiculo, datos.aseguradora, datos.numero_siniestro, datos.notas,
       usuario ? usuario.id : null, usuario ? usuario.nombre : null, usuario ? usuario.rol : null);
@@ -178,7 +184,10 @@ function vista(db, desde, dias = 7, ahora = new Date()){
   const diasOut = fechas.map(f => {
     const oc = ocupados(db, f);
     const delDia = citas.filter(c => c.fecha === f);
-    const horarios = horasDelDia(f).map(h => {
+    // Citas fuera del horario fijo (Roberto) también aparecen en su renglón.
+    const base = horasDelDia(f);
+    const fuera = delDia.filter(c => ACTIVAS.includes(c.estado)).flatMap(c => bloques(c.hora, c.duracion)).filter(h => !base.includes(h));
+    const horarios = [...new Set([...base, ...fuera])].sort().map(h => {
       const cita = delDia.find(c => ACTIVAS.includes(c.estado) && bloques(c.hora, c.duracion).includes(h));
       const pasada = f < hoy || (f === hoy && h < ahoraH);
       return { hora: h, ocupado: oc.has(h), continua: !!(cita && cita.hora !== h), cita_id: cita ? cita.id : null, pasada };
