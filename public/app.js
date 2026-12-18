@@ -852,13 +852,24 @@ function verFotoEvidencia(id){
     <div class="modal-actions"><a class="btn secondary" href="/api/particulares/fotos/${Number(id)}?descargar=1">⬇ Descargar</a><button class="btn" onclick="closeModal()">Cerrar</button></div>`);
 }
 const diasTexto = n => n === 0 ? 'desde hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`;
-function seccionDetenidas(lista, ayuda){
+// 18-dic-2026 (Roberto): refacciones libera la detenida por pieza con "Pieza resuelta" (regresa a su etapa y avisa a Beto).
+async function detenidaResuelta(id, vehiculo){
+  const nota = prompt(`¿Qué se resolvió de la pieza del ${vehiculo}? (opcional)`, '');
+  if(nota === null) return;
+  try{
+    const r = await api('POST', `/api/detenidas/${Number(id)}/resuelta`, { nota });
+    toast(`Listo: la unidad regresó a ${(typeof LABEL_PROD !== "undefined" && LABEL_PROD[r.etapa]) || r.etapa} y Beto ya tiene el aviso.`);
+    render();
+  }catch(e){}
+}
+function seccionDetenidas(lista, ayuda, conResolver){
   if(!lista || !lista.length) return '';
   return `<div id="sec-detenidas" style="margin-top:18px;"><h3 style="margin:0 0 2px;">⛔ Unidades detenidas que esperan algo de ti <span class="badge rojo">${lista.length}</span></h3>
     <p class="subtle" style="margin:0 0 6px;">${ayuda}</p>
     ${lista.map(d => cajaInicio(`${encabezadoUnidad(d.id, d.vehiculo, d.numero, [d.placas, d.aseguradora].filter(Boolean).map(esc).join(' · '))}
       <span class="badge rojo" style="white-space:normal;">${esc(d.motivo_etiqueta)}${d.nota ? ': ' + esc(d.nota) : ''} · ${diasTexto(d.dias)}</span>
-      ${d.fotos && d.fotos.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${d.fotos.map(f => `<img src="/api/fotos/${Number(f)}/imagen?mini=1" alt="Evidencia" onclick="verFotoEvidencia(${Number(f)})" style="width:72px;height:72px;object-fit:cover;border-radius:8px;cursor:pointer;">`).join('')}</div>` : ''}`)).join('')}</div>`;
+      ${d.fotos && d.fotos.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${d.fotos.map(f => `<img src="/api/fotos/${Number(f)}/imagen?mini=1" alt="Evidencia" onclick="verFotoEvidencia(${Number(f)})" style="width:72px;height:72px;object-fit:cover;border-radius:8px;cursor:pointer;">`).join('')}</div>` : ''}
+      ${conResolver && (d.motivo === 'falta_pieza' || d.motivo === 'pieza_mal') ? `<div style="margin-top:8px;"><button class="btn" style="background:#16a34a;" onclick="detenidaResuelta(${Number(d.id)}, '${esc(d.vehiculo || d.numero).replace(/'/g, '&#39;')}')">✅ Pieza resuelta</button></div>` : ''}`)).join('')}</div>`;
 }
 
 /* ===================== INICIO DEL PERSONAL DE PATIO (9-nov-2026; trabajos 12-nov-2026) =====================
@@ -2451,7 +2462,7 @@ async function viewInicioDaniela(){
     ${tarjetaNumeroInicio(n.por_confirmar, 'Fechas por confirmar', n.por_confirmar ? 'ambar' : 'verde', 'confirmar')}
     ${tarjetaNumeroInicio(n.correos, 'Correos por aprobar', n.correos ? 'ambar' : 'verde', 'correos')}
   </div>
-  ${seccionDetenidas(det.detenidas, 'Beto las detuvo porque falta una pieza o llegó mal. Consíguela o resuélvelo con el proveedor; cuando llegue, Beto la reanuda.')}
+  ${seccionDetenidas(det.detenidas, 'Se detuvieron porque falta una pieza o llegó mal. Cuando la tengas o lo resuelvas con el proveedor, pícale "Pieza resuelta": la unidad regresa a su etapa y a Beto le llega el aviso.', true)}
   ${seccionInicio('dan-reaut', '⏸ Reautorizaciones que esperan tu respuesta', 'Orlando no puede regresar el expediente hasta que resuelvas esto. Su reloj está detenido.', d.reautorizaciones || [],
     c => cajaInicio(`${encabezadoUnidad(c.siniestro_id, c.vehiculo, c.siniestro_numero, [c.placas, c.aseguradora].filter(Boolean).map(esc).join(' · '))}
       <div style="margin-bottom:6px;"><b>Piezas:</b> ${esc(c.pieza_operacion || '')}</div>
