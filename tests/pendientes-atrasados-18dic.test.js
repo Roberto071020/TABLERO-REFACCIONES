@@ -53,3 +53,14 @@ test('ATR-3: sale en el arranque y en el corte de la tarde', () => {
   assert.match(calcularReporteArranque(db, AHORA).texto, /PENDIENTES ATRASADOS/);
   assert.match(calcularCorteTarde(db, AHORA).texto, /PENDIENTES ATRASADOS/);
 });
+
+test('ATR-4: el recordatorio de "Lista para reparar" no aplica si la unidad ya está en reparación en piso', () => {
+  const { recordarRefacciones } = require('../server/citasReparacion');
+  const id = Number(db.prepare(`INSERT INTO siniestros (numero, aseguradora, vehiculo, placas, requiere_refacciones, ubicacion, estado_produccion) VALUES ('AT-090','GNP','Jetta','ZZ9','si','Piso','en_laminado')`).run().lastInsertRowid);
+  const ped = Number(db.prepare(`INSERT INTO pedidos (numero, siniestro_id) VALUES ('P-AT-090', ?)`).run(id).lastInsertRowid);
+  db.prepare(`INSERT INTO piezas (pedido_id, descripcion, estatus) VALUES (?, 'Fascia', 'Recibida físicamente')`).run(ped);
+  const t = Number(db.prepare(`INSERT INTO tareas (siniestro_id, tipo, descripcion, estado, origen, disparador, fecha_limite) VALUES (?, 'pendiente', 'Ya llegó el 100%', 'pendiente', 'automatica', 'revisar_lista_reparar', '2026-12-16')`).run(id).lastInsertRowid);
+  recordarRefacciones(db);
+  assert.equal(db.prepare('SELECT estado FROM tareas WHERE id=?').get(t).estado, 'completada');
+  assert.equal(db.prepare(`SELECT COUNT(*) n FROM tareas WHERE siniestro_id=? AND disparador='revisar_lista_reparar' AND estado='pendiente'`).get(id).n, 0);
+});

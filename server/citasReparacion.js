@@ -76,12 +76,21 @@ function marcarLista(db, { siniestroId, tipo, nota, usuario }){
 }
 
 // Al 90% de piezas, recordatorio a refacciones (antes iba directo a Ale como 'reingreso_90pct').
+// 18-dic-2026 (Roberto: depurar pendientes antes de evidenciar los días de retraso): si la unidad ya está en piso
+// y su reparación ya arrancó (o terminó), marcar "Lista para reparar" ya no sirve para nada: no se crea el
+// recordatorio y los que siguen abiertos se cierran solos.
+const YA_EN_REPARACION = `s.ubicacion = 'Piso' AND s.estado_produccion IS NOT NULL AND s.estado_produccion NOT IN ('', 'programado', 'sin_iniciar')`;
+
 function recordarRefacciones(db){
   asegurarEsquema(db);
+  db.prepare(`UPDATE tareas SET estado='completada', completado_en=datetime('now')
+    WHERE disparador='revisar_lista_reparar' AND estado IN ('pendiente','en_proceso')
+      AND siniestro_id IN (SELECT s.id FROM siniestros s WHERE ${YA_EN_REPARACION})`).run();
   const candidatos = db.prepare(`SELECT s.id, COUNT(z.id) total, SUM(CASE WHEN z.estatus = 'Recibida físicamente' THEN 1 ELSE 0 END) recibidas
     FROM siniestros s JOIN pedidos p ON p.siniestro_id = s.id JOIN piezas z ON z.pedido_id = p.id
     WHERE s.archivado = 0 AND s.requiere_refacciones = 'si' AND (s.lista_reparar_en IS NULL OR s.lista_reparar_en = '')
       AND (s.cita_fecha IS NULL OR s.cita_fecha = '') AND (s.fecha_entrega_real IS NULL OR s.fecha_entrega_real = '')
+      AND NOT (${YA_EN_REPARACION})
     GROUP BY s.id
     HAVING COUNT(z.id) > 0 AND (CAST(SUM(CASE WHEN z.estatus = 'Recibida físicamente' THEN 1 ELSE 0 END) AS REAL) / COUNT(z.id)) >= 0.9`).all();
   let n = 0;
