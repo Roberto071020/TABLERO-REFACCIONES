@@ -130,7 +130,9 @@ function calcularCorteTarde(db, ahora = new Date()){
     }
     personas.splice(0, personas.length, ...unidas);
   }
-  const datos = { fecha: hoy, fecha_texto: fechaLarga(ahora), personas, sin_entrada: sinEntrada };
+  // 18-dic-2026 (Roberto): pendientes atrasados con sus días de retraso, por persona (ver server/pendientesAtrasados.js).
+  const atrasados = seguro(() => require('./pendientesAtrasados').calcularPendientesAtrasados(db, ahora), null);
+  const datos = { fecha: hoy, fecha_texto: fechaLarga(ahora), personas, sin_entrada: sinEntrada, atrasados };
   datos.pendientes = personas.reduce((n, p) => n + p.renglones.length, 0);
   datos.texto = textoWhatsApp(datos);
   return datos;
@@ -139,6 +141,10 @@ function calcularCorteTarde(db, ahora = new Date()){
 // Formato WhatsApp: *negritas*, renglones cortos.
 function textoWhatsApp(d){
   const b = [`*⏱️ CORTE DE LAS 3 – ${d.fecha_texto}*`, '_Lo que sigue pendiente de hoy. Hay tiempo de resolverlo antes de salir._'];
+  if(d.atrasados && d.atrasados.personas.length){
+    const t = require('./pendientesAtrasados').textoPendientesAtrasados(d.atrasados);
+    if(t) b.push(t);
+  }
   for(const p of d.personas){
     if(!p.renglones.length) b.push(`*${p.nombre}:* ✅ al corriente`);
     else b.push(`*${p.nombre}:*\n` + p.renglones.map(r => '• ' + r).join('\n'));

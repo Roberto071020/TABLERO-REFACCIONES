@@ -140,6 +140,8 @@ function calcularReporteArranque(db, ahora = new Date()){
     // 18-nov-2026 (Roberto): entregadas con vale pendiente -- las que vienen hoy a instalar y las que no llegaron.
     vales: (()=>{ try{ return require('./valesPendientes').listarEntregadasConPendiente(db, hoy); }catch(e){ return []; } })(),
     // 12-nov-2026 (Roberto: premiar a quienes llegan temprano): reconocimiento en el reporte que reenvía al grupo.
+    // 18-dic-2026 (Roberto: "evidenciar los pendientes en los reportes con los días que tiene de retraso cada uno").
+    atrasados: (()=>{ try{ return require('./pendientesAtrasados').calcularPendientesAtrasados(db, ahora); }catch(e){ return null; } })(),
     puntualidad: (()=>{ try{ const A = require('./asistencia'); return { semana: A.semanaPerfecta(db, hoy), medallas: A.medallasVigentes(db, hoy) }; }catch(e){ return null; } })()
   };
   datos.texto = textoWhatsApp(datos);
@@ -172,6 +174,11 @@ function textoWhatsApp(d){
     b.push(`*📊 PANORAMA DEL TALLER*\n` + patio.join('\n') + '\n\n' + circ.join('\n') + '\n\n' + fechas);
   } else {
     b.push(`Unidades autorizadas en proceso: *${d.en_proceso}*`);
+  }
+
+  if(d.atrasados && d.atrasados.personas.length){
+    const t = require('./pendientesAtrasados').textoPendientesAtrasados(d.atrasados);
+    if(t) b.push(t);
   }
 
   if(d.puntualidad){

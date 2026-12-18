@@ -1612,6 +1612,9 @@ if(!tieneColumna('siniestros', 'valua_al_ingreso_en')) db.exec(`ALTER TABLE sini
 // 3-dic-2026: Daniela como supervisora del CDR (ver server/supervisa.js).
 require('./supervisa').asegurarColumnas(db);
 
+// 18-dic-2026 (Roberto): fecha límite original de cada pendiente, para contar días de retraso (ver server/pendientesAtrasados.js).
+require('./pendientesAtrasados').asegurar(db);
+
 // 30-nov-2026 (Roberto): cerrar los vales abiertos con "ninguno" (no había nada pendiente).
 try{ const n = require('./valesPendientes').cerrarValesSinPendiente(db); if(n) console.log(`Vales "ninguno" cerrados: ${n}`); }
 catch(e){ console.error('No se pudieron cerrar los vales "ninguno":', e.message); }
