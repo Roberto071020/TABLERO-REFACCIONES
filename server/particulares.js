@@ -272,13 +272,20 @@ function accion(db, p, a, b, usuario){
       if(adicionalesDe(db, p.id).some(a => !a.autorizado_en)) throw err('Hay un trabajo adicional sin autorizar: que el cliente responda AUTORIZO o cancélalo.');
       return { terminado_en: ahora };
     }
+    // 18-dic-2026 (Roberto, Costco: "va a estar difícil que Mario autorice, por lo regular él me dice trabájalo y luego
+    // me dices"): cuando el trabajo lo autoriza Roberto (o alguien que le habló a él), lo marca él sin captura.
+    case 'autoriza_roberto': {
+      if(p.aut_cliente_en) throw err('Ya está autorizado.');
+      const quien = TEXTO(b.nota) || 'de palabra';
+      return { aut_cliente_en: ahora, aut_captura_id: null, aut_marcado_por: `Roberto (${quien})` };
+    }
     case 'pago': {
       if(!p.terminado_en) throw err('Primero Beto la marca como terminada.');
       if(p.pago_confirmado_en) throw err('Roberto ya confirmó este pago.');
       const m = NUM(b.monto);
       if(m == null || isNaN(m) || m < 0) throw err('Pon el monto que pagó.');
       // 3-dic-2026 (Roberto: "que yo pueda confirmarte que recibí el pago ... ya sea mediante transferencia o efectivo").
-      if(!FORMAS_PAGO.includes(b.forma)) throw err('Indica si pagó en efectivo o por transferencia.');
+      if(![...FORMAS_PAGO, FORMA_CREDITO].includes(b.forma)) throw err('Indica si pagó en efectivo, por transferencia o si es a crédito con factura.');
       // Si Roberto marcó "No cuadra", Alejandra lo vuelve a registrar corregido y le vuelve a llegar para confirmar.
       return { pagado_monto: m, pagado_en: ahora, pago_forma: b.forma, pago_no_cuadra_nota: null, pago_no_cuadra_en: null };
     }
@@ -327,7 +334,7 @@ const QUIEN_ACCION = {
   aut_enviado: ['beto','atencion_cliente'], adicional: ['beto','atencion_cliente'], adicional_cancelar: ['beto','atencion_cliente'], // 9-dic-2026
 };
 // 3-dic-2026 (Roberto: "solo yo confirmaría"): confirmar el pago es solo del admin, ni siquiera del jefe.
-const SOLO_ADMIN = ['confirmar_pago', 'pago_no_cuadra'];
+const SOLO_ADMIN = ['confirmar_pago', 'pago_no_cuadra', 'autoriza_roberto'];
 function puede(rol, a){
   if(SOLO_ADMIN.includes(a)) return rol === 'admin';
   return ['admin','jefe'].includes(rol) || (QUIEN_ACCION[a] || []).includes(rol);
@@ -340,6 +347,11 @@ function puede(rol, a){
 // recibí". "Creo que después de un día debería estar en rojo". Los deducibles no entran ("es un proceso distinto").
 const FORMAS_PAGO = ['efectivo', 'transferencia'];
 const DIAS_PAGO_ROJO = 1;
+// 18-dic-2026 (Roberto, por el Virtus de Costco: la empresa paga después contra factura, y no se podía entregar sin
+// registrar el pago): "A crédito / con factura". Solo para el saldo (no para anticipos). Deja entregar la unidad y el
+// cobro queda pendiente para que Roberto lo confirme cuando llegue el depósito; se pone en rojo a los 30 días, no a 1.
+const FORMA_CREDITO = 'credito';
+const DIAS_CREDITO_ROJO = 30;
 const CONCEPTOS = {
   pago:     { nombre:'pago', etiqueta:'Pago del saldo', monto:'pagado_monto', en:'pagado_en', forma:'pago_forma', conf:'pago_confirmado_en', por:'pago_confirmado_por', nc:'pago_no_cuadra_nota', ncEn:'pago_no_cuadra_en' },
   anticipo: { nombre:'anticipo', etiqueta:'Anticipo de piezas', monto:'anticipo_monto', en:'anticipo_en', forma:'anticipo_forma', conf:'anticipo_confirmado_en', por:'anticipo_confirmado_por', nc:'anticipo_no_cuadra_nota', ncEn:'anticipo_no_cuadra_en' },
@@ -356,7 +368,7 @@ function pagosPorConfirmar(db){
       const dias = diasDesde(p[c.en]);
       filas.push({ id:p.id, concepto:clave, etiqueta:c.etiqueta, cliente_nombre:p.cliente_nombre, vehiculo:p.vehiculo, placas:p.placas, monto:p.monto,
         pagado_monto:p[c.monto], pago_forma:p[c.forma], pagado_en:p[c.en], entregado_en:p.entregado_en,
-        cobro: (cobro && cobro.usuario_nombre) || null, dias, rojo: dias >= DIAS_PAGO_ROJO,
+        cobro: (cobro && cobro.usuario_nombre) || null, dias, rojo: dias >= (p[c.forma] === FORMA_CREDITO ? DIAS_CREDITO_ROJO : DIAS_PAGO_ROJO), credito: p[c.forma] === FORMA_CREDITO,
         no_cuadra: !!p[c.ncEn], pago_no_cuadra_nota:p[c.nc], no_cuadra_en:p[c.ncEn] });
     });
   }
@@ -366,8 +378,8 @@ function pagosPorConfirmar(db){
 function pushRoberto(db){
   return pagosPorConfirmar(db).filter(p => !p.no_cuadra).map(p => ({
     clave:`pagoc-${p.id}-${p.concepto}-${p.pagado_en}${p.rojo ? '-rojo' : ''}`,
-    titulo: p.rojo ? `🔴 ${p.concepto === 'anticipo' ? 'Anticipo' : 'Pago'} sin confirmar (+1 día)` : `💵 ${p.concepto === 'anticipo' ? 'Anticipo' : 'Pago'} por confirmar`,
-    cuerpo:`${[p.vehiculo, p.cliente_nombre].filter(Boolean).join(' · ')}: ${dinero(p.pagado_monto)} en ${p.pago_forma || 'forma sin indicar'}${p.cobro ? ', cobró ' + p.cobro : ''}.` }));
+    titulo: p.rojo ? `🔴 ${p.concepto === 'anticipo' ? 'Anticipo' : 'Pago'} sin confirmar (+${p.credito ? DIAS_CREDITO_ROJO + ' días' : '1 día'})` : (p.credito ? '🧾 Cobro a crédito pendiente' : `💵 ${p.concepto === 'anticipo' ? 'Anticipo' : 'Pago'} por confirmar`),
+    cuerpo:`${[p.vehiculo, p.cliente_nombre].filter(Boolean).join(' · ')}: ${dinero(p.pagado_monto)} ${p.credito ? 'a crédito (con factura)' : 'en ' + (p.pago_forma || 'forma sin indicar')}${p.cobro ? ', registró ' + p.cobro : ''}.` }));
 }
 
 // Avisos al celular (push): solo lo que le toca a cada quien.
@@ -387,5 +399,5 @@ function pendientesPush(db, quien){
 function pagosNoCuadra(db){ return pagosPorConfirmar(db).filter(p => p.no_cuadra); }
 
 module.exports = { asegurarTabla, listar, obtener, crear, accion, puede, siguientePaso, saldo, pendientesPush, QUIEN_ACCION, DIAS_SEGUIMIENTO,
-  pagosPorConfirmar, pagosNoCuadra, pushRoberto, FORMAS_PAGO, DIAS_PAGO_ROJO, CONCEPTOS,
+  pagosPorConfirmar, pagosNoCuadra, pushRoberto, FORMAS_PAGO, DIAS_PAGO_ROJO, CONCEPTOS, FORMA_CREDITO, DIAS_CREDITO_ROJO,
   textoAutorizacion, telWhatsApp, registrarAutorizacion, requiereAutorizacion, LINEA_BASE_AUTORIZACION };

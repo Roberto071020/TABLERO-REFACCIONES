@@ -5873,7 +5873,7 @@ async function viewParticulares(){
 /* ---- Pagos por confirmar (3-dic-2026) ----
    Roberto: "que yo pueda confirmarte que recibí el pago ... para llevar un control de que se entregó y yo debo ya tener el
    pago ya sea mediante transferencia o efectivo". Solo él confirma; en rojo después de un día. Ver server/particulares.js. */
-const PART_FORMA = { efectivo:'💵 Efectivo', transferencia:'🏦 Transferencia' };
+const PART_FORMA = { efectivo:'💵 Efectivo', transferencia:'🏦 Transferencia', credito:'🧾 A crédito (con factura)' };
 function partLineaPago(x){
   return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
     <div><div style="font-weight:700;font-size:16px;">🚗 ${esc(x.vehiculo)}${x.placas ? ` <span class="subtle" style="font-weight:400;">${esc(x.placas)}</span>` : ''}</div>
@@ -5883,18 +5883,25 @@ function partLineaPago(x){
 }
 function seccionPagosPorConfirmar(items){
   if(!currentUser || currentUser.rol !== 'admin' || !items || !items.length) return '';
-  return seccionInicio('pagos', '💵 Pagos por confirmar', 'Particulares que ya se cobraron. Confírmalo cuando tengas el dinero (efectivo en tu mano o la transferencia en tu cuenta). En rojo, los de más de un día.', items,
+  return seccionInicio('pagos', '💵 Pagos por confirmar', 'Particulares que ya se cobraron. Confírmalo cuando tengas el dinero (efectivo en tu mano o la transferencia en tu cuenta). En rojo, los de más de un día; los de crédito con factura, a los 30 días.', items,
     x => cajaInicio(`${partLineaPago(x)}
       <div style="margin:8px 0 10px;"><span class="badge ${x.rojo ? 'rojo' : 'ambar'}">${x.rojo ? `Sin confirmar hace ${x.dias} día(s)` : 'Cobrado hoy'}</span></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn" onclick="partAccion(${x.id}, 'confirmar_pago', { concepto:'${x.concepto === 'anticipo' ? 'anticipo' : 'pago'}' }, '¿Ya tienes los ${esc(partDinero(x.pagado_monto))}?')">✅ Ya lo recibí</button>
       <button class="btn secondary" onclick="partNoCuadra(${x.id}, '${x.concepto === 'anticipo' ? 'anticipo' : 'pago'}')">⚠️ No cuadra</button></div>`));
 }
+function partAutorizaRoberto(id){
+  showModal(`<h3 style="margin-top:0;">👍 Lo autorizo yo</h3>
+    <p class="subtle" style="margin-top:0;">Para trabajos que te autorizan a ti directamente (p. ej. Costco), sin captura del cliente.</p>
+    <div class="field"><label>¿Quién lo autorizó o por qué?</label><input id="ar_nota" placeholder="Ej. Mario Guevara (Costco) por teléfono"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="partAccion(${id}, 'autoriza_roberto', { nota: partVal('ar_nota') })">Autorizar</button></div>`);
+}
 function partPago(id, sugerido, forma = '', concepto = 'pago'){
   showModal(`<h3 style="margin-top:0;">💵 ${concepto === 'anticipo' ? 'Anticipo de piezas' : 'Pago del saldo'}</h3>
     <div class="field"><label>Monto</label><input id="pg_monto" type="number" inputmode="decimal" value="${sugerido || ''}"></div>
     <div class="field"><label>¿Cómo pagó?</label><select id="pg_forma" style="font-size:16px;"><option value="">Elige…</option>
-      <option value="efectivo" ${forma === 'efectivo' ? 'selected' : ''}>Efectivo</option><option value="transferencia" ${forma === 'transferencia' ? 'selected' : ''}>Transferencia</option></select></div>
-    <p class="subtle" style="margin:0 0 6px;">A Roberto le llega para que confirme que ya tiene el dinero.</p>
+      <option value="efectivo" ${forma === 'efectivo' ? 'selected' : ''}>Efectivo</option><option value="transferencia" ${forma === 'transferencia' ? 'selected' : ''}>Transferencia</option>
+      ${concepto === 'anticipo' ? '' : `<option value="credito" ${forma === 'credito' ? 'selected' : ''}>A crédito / con factura (la empresa paga después)</option>`}</select></div>
+    <p class="subtle" style="margin:0 0 6px;">A Roberto le llega para que confirme que ya tiene el dinero.${concepto === 'anticipo' ? '' : ' Con <b>a crédito</b> se puede entregar y el cobro queda pendiente hasta que llegue el pago (pon el total con IVA).'}</p>
     <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="partAccion(${id}, '${concepto === 'anticipo' ? 'anticipo' : 'pago'}', { monto: partVal('pg_monto'), forma: partVal('pg_forma') })">Guardar</button></div>`);
 }
 function partNoCuadra(id, concepto = 'pago'){
@@ -5920,6 +5927,8 @@ function partBotones(p){
   if(mio){
     // 9-dic-2026: autorización del cliente por WhatsApp (Beto o Alejandra).
     if(p.paso === 'autorizar') b.push(btn('📲 Mandar trabajos por WhatsApp', `partMandarWA(${p.id})`), btn('✅ Cliente autorizó', `partSubirAutorizacion(${p.id})`, p.aut_enviado_en ? 'btn' : 'btn secondary'));
+    // 18-dic-2026 (Roberto: Costco "me dice trabájalo y luego me dices"): Roberto lo autoriza él, sin captura.
+    if(p.paso === 'autorizar' && currentUser && currentUser.rol === 'admin') b.push(btn('👍 Lo autorizo yo', `partAutorizaRoberto(${p.id})`, 'btn secondary'));
     if(p.paso === 'adicional') b.push(btn('📲 Mandar adicional por WhatsApp', `partMandarWA(${p.id}, ${p.adicional_id})`), btn('✅ Cliente autorizó', `partSubirAutorizacion(${p.id}, ${p.adicional_id})`, 'btn secondary'),
       btn('❌ No lo quiso', `partAccion(${p.id}, 'adicional_cancelar', { adicional_id:${p.adicional_id} }, '¿Cancelar este adicional? No se va a trabajar.')`, 'btn small ghost'));
     if(p.paso === 'seguimiento') b.push(btn('✅ Ya aceptó', `partDecidir(${p.id})`), btn('❌ No aceptó', `partRechazar(${p.id})`, 'btn secondary'));
@@ -5948,7 +5957,7 @@ function partAutorizacionInfo(p){
     ? `<span class="badge verde">✅ Autorizó ${partFecha(a.autorizado_en)}</span>${a.captura_id ? ` <a href="#" onclick="partVerFoto(${Number(a.captura_id)});return false;">ver captura</a>` : ''}`
     : `<span class="badge rojo">Sin autorizar: no trabajarlo</span>`}</div>`).join('');
   let principal = '';
-  if(p.aut_cliente_en) principal = `<div style="margin:0 0 6px;"><span class="badge verde">✅ Cliente autorizó por WhatsApp ${partFecha(p.aut_cliente_en)}</span>${p.aut_captura_id ? ` <a href="#" onclick="partVerFoto(${Number(p.aut_captura_id)});return false;">ver captura</a>` : ''}</div>`;
+  if(p.aut_cliente_en) principal = `<div style="margin:0 0 6px;"><span class="badge verde">✅ ${!p.aut_captura_id && /^Roberto/.test(p.aut_marcado_por || '') ? 'Autorizó ' + esc(p.aut_marcado_por) : 'Cliente autorizó por WhatsApp'} ${partFecha(p.aut_cliente_en)}</span>${p.aut_captura_id ? ` <a href="#" onclick="partVerFoto(${Number(p.aut_captura_id)});return false;">ver captura</a>` : ''}</div>`;
   return principal || ads ? `<div style="margin:0 0 8px;">${principal}${ads}</div>` : '';
 }
 function partEsCelular(){ return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''); }
