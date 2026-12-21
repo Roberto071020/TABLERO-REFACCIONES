@@ -279,7 +279,8 @@ const conPeriodoRemoto = (fuente, extra) => { const f = (db, u) => { let l = fue
 const piezasEntregadas = db => pendientesDaniela(db).filter(a => a.clave.startsWith('rec-'));
 const avisosClientes = db => pendientesAlejandra(db).filter(a => a.clave.startsWith('lista-') || a.clave.startsWith('reing-'));
 // 12-dic-2026: agenda de revisiones -> a Orlando le avisa la cita nueva que le agendan y cuando llega el carro.
-const conAgenda = fuente => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(require('./agendaRevisiones').pushOrlando(db)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
+// 21-dic-2026 (Roberto: "Sería bueno que les llegara a todos el aviso de la cita"): también a Ale, Dani y Beto.
+const conAgenda = (fuente, rol = 'orlando') => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(require('./agendaRevisiones').pushOrlando(db, rol)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
 // 16-dic-2026 (Roberto: "que la indicación sea para Vanessa pero también la puedan ver Ale y Dani"): mensajes al cliente
 // con 2 h sin salir -> a las tres; con 4 h -> a Roberto, junto con los pendientes de 2+ días vencidos y los clientes GNP
 // en riesgo antes de entregar (ver server/mensajesClientes.js).
@@ -287,9 +288,9 @@ const MC = () => require('./mensajesClientes');
 const conMensajes = fuente => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(MC().pushEquipo(db)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
 const fuenteVanessa = db => { try{ return MC().pushEquipo(db); }catch(e){ return []; } };
 const conVigilanciaRoberto = fuente => db => { let l = fuente(db); try{ l = l.concat(MC().pushRoberto(db), MC().vencidosRoberto(db), MC().pushRiesgoRoberto(db)); }catch(e){} return l; };
-const FUENTES = { orlando: conAgenda(conPatio(pendientesOrlando, P.pushOrlando)), atencion_cliente: conMensajes(conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas)),
-  operativo: conMensajes(conPeriodoRemoto(conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'), avisosClientes)),
-  beto: conPeriodoRemoto(conParticulares(fuenteBeto, 'beto'), piezasEntregadas), admin: conVigilanciaRoberto(fuenteAdmin), jefe: pendientesRoberto, tecnico: pendientesTecnico,
+const FUENTES = { orlando: conAgenda(conPatio(pendientesOrlando, P.pushOrlando)), atencion_cliente: conAgenda(conMensajes(conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas)), 'atencion_cliente'),
+  operativo: conAgenda(conMensajes(conPeriodoRemoto(conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'), avisosClientes)), 'operativo'),
+  beto: conAgenda(conPeriodoRemoto(conParticulares(fuenteBeto, 'beto'), piezasEntregadas), 'beto'), admin: conVigilanciaRoberto(fuenteAdmin), jefe: pendientesRoberto, tecnico: pendientesTecnico,
   vanessa: fuenteVanessa };
 
 // ---- Horario laboral (12-nov-2026, Roberto: "nada fuera de días u horarios laborales"; eligió L-V 9-7, Sáb 9-2).

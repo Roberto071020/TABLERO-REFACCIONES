@@ -198,10 +198,12 @@ function vista(db, desde, dias = 7, ahora = new Date()){
 }
 
 // Avisos al celular de Orlando: cita nueva que agendó otra persona, y "ya llegó".
-function pushOrlando(db){
+// 21-dic-2026 (Roberto: "Sería bueno que les llegara a todos el aviso de la cita"): los mismos avisos les llegan
+// también a Ale, Dani y Beto (ver conAgenda en server/push.js). A cada quien no le llega la cita que agendó él mismo.
+function pushOrlando(db, rolPropio = 'orlando'){
   try{ asegurar(db); }catch(e){ return []; }
   const l = [];
-  db.prepare(`SELECT * FROM agenda_revisiones WHERE estado='agendada' AND COALESCE(creado_por_rol,'') != 'orlando' AND creado_en >= datetime('now','-3 days') AND fecha >= ?`).all(hoyMx())
+  db.prepare(`SELECT * FROM agenda_revisiones WHERE estado='agendada' AND COALESCE(creado_por_rol,'') != ? AND creado_en >= datetime('now','-3 days') AND fecha >= ?`).all(rolPropio, hoyMx())
     .forEach(a => l.push({ clave:`agenda-${a.id}-${a.fecha}-${a.hora}`, tag:'agenda', titulo:'📅 Revisión agendada',
       cuerpo:`${a.fecha.split('-').reverse().join('/')} ${a.hora}${a.duracion >= 60 ? ' (daño fuerte, 1 h)' : ''}: ${a.vehiculo || ''}${a.cliente_nombre ? ' · ' + a.cliente_nombre : ''}${a.creado_por_nombre ? ' · la agendó ' + a.creado_por_nombre : ''}` }));
   db.prepare(`SELECT * FROM agenda_revisiones WHERE estado='llego' AND llego_en >= datetime('now','-1 days')`).all()
