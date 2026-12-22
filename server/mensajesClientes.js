@@ -86,10 +86,27 @@ function vigilar(db, ahora = new Date()){
 const unidad = t => [t.vehiculo, t.placas, t.numero].filter(Boolean).join(' · ');
 // Avisos de push: 2 h para Vanessa, Alejandra y Daniela; 4 h para Roberto. La clave incluye el momento en que apareció,
 // así que un mensaje nuevo de la misma unidad vuelve a avisar.
-function pushEquipo(db, ahora = new Date()){
-  return listar(db, ahora).tarjetas.filter(t => t.horas_pendiente >= HORAS_EQUIPO).map(t => ({
-    clave:`msg2-${claveDe(t)}-${t.pendiente_desde}`, titulo:'💬 Mensaje al cliente sin enviar',
-    cuerpo:`${unidad(t)}${t.cliente_nombre ? ' · ' + t.cliente_nombre : ''}: ${t.motivo} (lleva ${Math.floor(t.horas_pendiente)} h)` }));
+// 21-dic-2026, Roberto: los mensajes le tocan "a Vanessa, en primer lugar, de ahí a Dani ... y por último a Ale", y
+// "cuando le llegue a Dani que también le vuelva a llegar a Vanessa y cuando a Ale igual a las otras dos ... No por pasarlo
+// a la otra persona se deslinda la anterior". Escalamiento acumulativo:
+//   al aparecer -> Vanessa; a las 2 h -> Vanessa y Daniela; a las 4 h -> Vanessa, Daniela y Alejandra (y Roberto, aparte).
+// A cada quien le llega solo el nivel más alto que ya alcanzó; cada nivel avisa una sola vez.
+const ESCALA_MENSAJES = { vanessa:[0, 2, 4], operativo:[2, 4], atencion_cliente:[4] };
+const NIVEL_MSG = {
+  0: { pre:'msg0', titulo:'💬 Mensaje al cliente por enviar' },
+  2: { pre:'msg2', titulo:'⏰ Mensaje al cliente sin enviar (2 h): Vane y Dani' },
+  4: { pre:'msg4e', titulo:'🚨 Mensaje al cliente sin enviar (4 h): Vane, Dani y Ale' }
+};
+function pushEquipo(db, ahora = new Date(), rol = 'vanessa'){
+  const escala = ESCALA_MENSAJES[rol] || [];
+  if(!escala.length) return [];
+  return listar(db, ahora).tarjetas.map(t => {
+    const alcanzados = escala.filter(h => t.horas_pendiente >= h);
+    if(!alcanzados.length) return null;
+    const n = NIVEL_MSG[alcanzados[alcanzados.length - 1]];
+    return { clave:`${n.pre}-${claveDe(t)}-${t.pendiente_desde}`, titulo:n.titulo,
+      cuerpo:`${unidad(t)}${t.cliente_nombre ? ' · ' + t.cliente_nombre : ''}: ${t.motivo} (lleva ${Math.floor(t.horas_pendiente)} h)` };
+  }).filter(Boolean);
 }
 function pushRoberto(db, ahora = new Date()){
   return listar(db, ahora).tarjetas.filter(t => t.horas_pendiente >= HORAS_ROBERTO).map(t => ({
@@ -152,4 +169,4 @@ function pushRiesgoRoberto(db, ahora = new Date()){
 }
 
 module.exports = { TIPOS_MENSAJE, ROLES_MENSAJES, HORAS_EQUIPO, HORAS_ROBERTO, DIAS_VENCIDO_ROBERTO, horasLaborales, asegurarTabla,
-  listar, vigilar, pushEquipo, pushRoberto, vencidosRoberto, riesgoEncuesta, pushRiesgoRoberto };
+  listar, vigilar, pushEquipo, ESCALA_MENSAJES, pushRoberto, vencidosRoberto, riesgoEncuesta, pushRiesgoRoberto };

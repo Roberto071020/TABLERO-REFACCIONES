@@ -114,6 +114,23 @@ test('MC-4: 2 horas sin enviar -> aviso a Vane, Ale y Dani; 4 horas -> a Roberto
   assert.ok(typeof push.FUENTES.vanessa === 'function');
 });
 
+// 21-dic-2026. Roberto: Vanessa primero, luego Dani y al final Ale; "cuando le llegue a Dani que también le vuelva a
+// llegar a Vanessa y cuando a Ale igual a las otras dos ... No por pasarlo a la otra persona se deslinda la anterior".
+test('MC-4b: escalamiento acumulativo: Vane al momento, + Dani a las 2 h, + Ale a las 4 h', () => {
+  const id = crear('MC-4b', { estado_autorizacion:'en_autorizacion', valuacion_fecha_envio: hoy });
+  MC.vigilar(db, new Date('2026-12-15T16:00:00Z'));
+  const de = (rol, t) => MC.pushEquipo(db, new Date(t), rol).filter(p => p.clave.includes(`-${id}|`)).map(p => p.clave.split('-')[0]);
+  const t0 = '2026-12-15T16:10:00Z', t2 = '2026-12-15T18:05:00Z', t4 = '2026-12-15T20:05:00Z';
+  assert.deepEqual(de('vanessa', t0), ['msg0']);
+  assert.deepEqual(de('operativo', t0), []);
+  assert.deepEqual(de('atencion_cliente', t0), []);
+  assert.deepEqual(de('vanessa', t2), ['msg2'], 'a las 2 h le vuelve a llegar a Vane');
+  assert.deepEqual(de('operativo', t2), ['msg2'], 'y a Dani');
+  assert.deepEqual(de('atencion_cliente', t2), []);
+  for(const rol of ['vanessa', 'operativo', 'atencion_cliente']) assert.deepEqual(de(rol, t4), ['msg4e'], `a las 4 h a ${rol}`);
+  assert.deepEqual(de('tecnico', t4), []);
+});
+
 test('MC-5: Roberto recibe una vez al día los pendientes con 2+ días vencidos, por persona', () => {
   const id = crear('MC-5');
   const ale = usuario('alejandra@serviciocristian.mx');
