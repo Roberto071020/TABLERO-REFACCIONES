@@ -3,7 +3,7 @@
 // llegan". Candado (Roberto descartó un código compartido porque "el primero que llegue se lo puede pasar"):
 //   1) Ubicación del celular de la persona: debe estar dentro del taller (RADIO_M + margen por precisión).
 //   2) Foto tomada en ese momento con la cámara frontal (en el celular no se puede elegir de la galería).
-// Registran todos los que tienen usuario excepto el propietario (admin/jefe). Retardo: después de las 9:00.
+// Registran todos los que tienen usuario excepto el propietario (admin/jefe). Retardo: después de las 9:00 (desde el 22-dic-2026, después de las 9:15).
 const fs = require('fs');
 const path = require('path');
 
@@ -11,6 +11,15 @@ const RADIO_M = 100;               // "a menos de unos 100 m" del taller
 const MARGEN_MAX_M = 50;           // tolerancia extra por la precisión del GPS (máximo)
 const PRECISION_MAX_M = 300;       // con una ubicación peor que esto no se puede saber si está en el taller
 const HORA_ENTRADA = process.env.HORA_ENTRADA || '09:00';
+// 22-dic-2026, Roberto: "ajustamos la entrada hasta las 9:15 como tolerancia". Retardo = después de las 9:15.
+const HORA_TOLERANCIA = process.env.HORA_TOLERANCIA || '09:15';
+// 22-dic-2026, Roberto: "a partir de Enero necesito que lleves el conteo de las inasistencias y retardos de cada quien
+// tomando en cuenta que 3 retardos equivalen a una falta".
+const CONTEO_DESDE = process.env.CONTEO_ASISTENCIA_DESDE || '2027-01-01';
+const RETARDOS_POR_FALTA = 3;
+// 22-dic-2026: el domingo no es día laboral aunque alguien registre entrada (el 20-dic Adrián registró en domingo y a
+// todos los demás se les cortó la racha: Orlando "Se reiniciaron los contadores de llegada ayer verdad?").
+const esDomingo = fecha => new Date(fecha + 'T12:00:00Z').getUTCDay() === 0;
 // 7-dic-2026: los roles que no registran entrada dependen del taller (server/taller.js). En Pits Boca Roberto: "necesito
 // que aquí todos registren su entrada menos yo" (Carolina y Juan José son 'jefe' y sí registran).
 const ROLES_EXENTOS = require('./taller').rolesExentosEntrada;
@@ -81,14 +90,16 @@ function rutaFoto(relativa){
   return p.startsWith(path.resolve(DIR_FOTOS) + path.sep) ? p : null;
 }
 
-function esRetardo(hora){ return hora > HORA_ENTRADA; }
+function esRetardo(hora){ return String(hora || '') > HORA_TOLERANCIA; }
 
 // Racha (9-nov-2026, Roberto: "todo lo que motive al personal"): días seguidos llegando a tiempo. Solo cuentan
 // los días en que el taller abrió (alguien registró entrada), para que un día festivo o domingo no la rompa.
 // Un retardo o un día sin registro (estando abierto el taller) la corta.
 function racha(db, usuarioId, hastaFecha){
-  const dias = db.prepare(`SELECT DISTINCT fecha FROM asistencia WHERE fecha <= ? ORDER BY fecha DESC LIMIT 400`).all(hastaFecha).map(r => r.fecha);
-  const mios = new Map(db.prepare(`SELECT fecha, retardo FROM asistencia WHERE usuario_id = ? AND fecha <= ?`).all(usuarioId, hastaFecha).map(r => [r.fecha, r.retardo]));
+  const dias = db.prepare(`SELECT DISTINCT fecha FROM asistencia WHERE fecha <= ? ORDER BY fecha DESC LIMIT 400`).all(hastaFecha).map(r => r.fecha)
+    .filter(f => !esDomingo(f));
+  // 22-dic-2026: el retardo se calcula con la hora y la tolerancia vigente (9:15), no con la marca guardada al registrar.
+  const mios = new Map(db.prepare(`SELECT fecha, hora_local FROM asistencia WHERE usuario_id = ? AND fecha <= ?`).all(usuarioId, hastaFecha).map(r => [r.fecha, esRetardo(r.hora_local)]));
   let n = 0;
   for(const f of dias){
     if(!mios.has(f)){ if(f === hastaFecha) continue; break; } // hoy todavía puede registrarse
@@ -96,6 +107,27 @@ function racha(db, usuarioId, hastaFecha){
     n++;
   }
   return n;
+}
+// Conteo del mes (desde CONTEO_DESDE): días laborales = lunes a sábado en que el taller abrió (alguien registró entrada).
+// Falta = día laboral ya pasado sin registro. Retardo = entrada después de la tolerancia. 3 retardos = 1 falta.
+function conteoMes(db, mes, hoy = ahoraMX().fecha){
+  const desde = [mes + '-01', CONTEO_DESDE].sort()[1];
+  const hasta = mes + '-31';
+  const ph = ROLES_EXENTOS.map(() => '?').join(',');
+  const personas = db.prepare(`SELECT id, nombre FROM usuarios WHERE activo = 1 AND rol NOT IN (${ph}) ORDER BY nombre`).all(...ROLES_EXENTOS);
+  if(desde > hasta || desde > hoy) return { mes, desde: CONTEO_DESDE, iniciado: false, retardos_por_falta: RETARDOS_POR_FALTA, personas: [] };
+  const dias = db.prepare(`SELECT DISTINCT fecha FROM asistencia WHERE fecha BETWEEN ? AND ? AND fecha < ?`).all(desde, hasta, hoy).map(r => r.fecha).filter(f => !esDomingo(f));
+  const regs = db.prepare(`SELECT usuario_id, fecha, hora_local FROM asistencia WHERE fecha BETWEEN ? AND ? AND fecha <= ?`).all(desde, hasta, hoy).filter(r => !esDomingo(r.fecha));
+  const lista = personas.map(p => {
+    const mios = regs.filter(r => r.usuario_id === p.id);
+    const fechas = new Set(mios.map(r => r.fecha));
+    const faltas = dias.filter(f => !fechas.has(f));
+    const retardos = mios.filter(r => esRetardo(r.hora_local)).map(r => ({ fecha: r.fecha, hora: r.hora_local })).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const porRetardos = Math.floor(retardos.length / RETARDOS_POR_FALTA);
+    return { usuario_id: p.id, nombre: p.nombre, faltas: faltas.length, fechas_faltas: faltas, retardos: retardos.length, detalle_retardos: retardos,
+      faltas_por_retardos: porRetardos, total_faltas: faltas.length + porRetardos };
+  }).sort((a, b) => b.total_faltas - a.total_faltas || b.retardos - a.retardos || a.nombre.localeCompare(b.nombre));
+  return { mes, desde: CONTEO_DESDE, iniciado: true, dias_laborales: dias.length, retardos_por_falta: RETARDOS_POR_FALTA, personas: lista };
 }
 function esPrimeroDelDia(db, usuarioId, fecha){
   const p = db.prepare(`SELECT usuario_id FROM asistencia WHERE fecha = ? ORDER BY hora_local ASC, id ASC LIMIT 1`).get(fecha);
@@ -112,10 +144,10 @@ function entradasDeHoy(db){
   const porUsuario = new Map(regs.map(r => [r.usuario_id, r]));
   const lista = personas.map(p => {
     const r = porUsuario.get(p.id);
-    return r ? { usuario_id: p.id, nombre: p.nombre, puesto: p.puesto || null, registro_id: r.id, hora: r.hora_local, retardo: !!r.retardo, distancia_m: r.distancia_m, con_foto: !!r.foto_ruta, racha: racha(db, p.id, fecha) }
+    return r ? { usuario_id: p.id, nombre: p.nombre, puesto: p.puesto || null, registro_id: r.id, hora: r.hora_local, retardo: esRetardo(r.hora_local), distancia_m: r.distancia_m, con_foto: !!r.foto_ruta, racha: racha(db, p.id, fecha) }
       : { usuario_id: p.id, nombre: p.nombre, puesto: p.puesto || null, registro_id: null, hora: null, retardo: false };
   }).sort((a, b) => (a.hora ? 0 : 1) - (b.hora ? 0 : 1) || String(a.hora || '').localeCompare(String(b.hora || '')) || a.nombre.localeCompare(b.nombre));
-  return { fecha, hora_entrada: HORA_ENTRADA, taller_configurado: !!leerTaller(db), personas: lista,
+  return { fecha, hora_entrada: HORA_ENTRADA, tolerancia: HORA_TOLERANCIA, taller_configurado: !!leerTaller(db), personas: lista, conteo: conteoMes(db, fecha.slice(0, 7), fecha),
     resumen: { a_tiempo: lista.filter(x => x.hora && !x.retardo).length, retardos: lista.filter(x => x.retardo).length, sin_registro: lista.filter(x => !x.hora).length } };
 }
 
@@ -132,8 +164,8 @@ function semanaPerfecta(db, hoyISO){
   if(!dias) return null;
   const ph = ROLES_EXENTOS.map(() => '?').join(',');
   const nombres = db.prepare(`SELECT u.nombre FROM usuarios u WHERE u.activo = 1 AND u.rol NOT IN (${ph})
-      AND (SELECT COUNT(*) FROM asistencia a WHERE a.usuario_id = u.id AND a.fecha BETWEEN ? AND ? AND a.retardo = 0) = ?
-    ORDER BY u.nombre`).all(...ROLES_EXENTOS, desde, hasta, dias).map(r => r.nombre);
+      AND (SELECT COUNT(*) FROM asistencia a WHERE a.usuario_id = u.id AND a.fecha BETWEEN ? AND ? AND a.hora_local <= ?) = ?
+    ORDER BY u.nombre`).all(...ROLES_EXENTOS, desde, hasta, HORA_TOLERANCIA, dias).map(r => r.nombre);
   return { desde, hasta, dias, nombres };
 }
 // Medallas vigentes (racha de días a tiempo hasta ayer), de la más alta a la más baja.
@@ -146,4 +178,4 @@ function medallasVigentes(db, hoyISO){
     .sort((a, b) => b.racha - a.racha || a.nombre.localeCompare(b.nombre));
 }
 
-module.exports = { semanaPerfecta, medallasVigentes, RADIO_M, HORA_ENTRADA, ahoraMX, requiereRegistro, leerTaller, guardarTaller, validarEntrada, guardarFoto, rutaFoto, esRetardo, entradasDeHoy, distanciaM, racha, esPrimeroDelDia };
+module.exports = { semanaPerfecta, medallasVigentes, RADIO_M, HORA_ENTRADA, HORA_TOLERANCIA, CONTEO_DESDE, RETARDOS_POR_FALTA, conteoMes, esDomingo, ahoraMX, requiereRegistro, leerTaller, guardarTaller, validarEntrada, guardarFoto, rutaFoto, esRetardo, entradasDeHoy, distanciaM, racha, esPrimeroDelDia };

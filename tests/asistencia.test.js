@@ -90,10 +90,12 @@ test('ASIS-5: Roberto ve quién llegó, a qué hora y la foto; los demás no ven
   assert.equal((await req('GET', '/api/asistencia/hoy')).status, 403);
 });
 
-test('ASIS-6: retardo después de las 9:00', () => {
+// 22-dic-2026, Roberto: "ajustamos la entrada hasta las 9:15 como tolerancia".
+test('ASIS-6: retardo después de las 9:15 (tolerancia)', () => {
   assert.equal(A.esRetardo('08:59'), false);
-  assert.equal(A.esRetardo('09:00'), false);
-  assert.equal(A.esRetardo('09:01'), true);
+  assert.equal(A.esRetardo('09:01'), false);
+  assert.equal(A.esRetardo('09:15'), false);
+  assert.equal(A.esRetardo('09:16'), true);
 });
 
 test('ASIS-7: racha de días a tiempo; un día que el taller no abrió no la rompe; un retardo sí', () => {
@@ -112,4 +114,33 @@ test('ASIS-7: racha de días a tiempo; un día que el taller no abrió no la rom
   reg(otro, '2025-03-08', '08:30', 0); // taller abierto y Beto no registró -> se corta
   reg(u, '2025-03-10', '08:30', 0);
   assert.equal(A.racha(db, u, '2025-03-10'), 1);
+});
+
+// 22-dic-2026: el domingo no cuenta para la racha aunque alguien registre; conteo de faltas y retardos (3 retardos = 1 falta).
+test('ASIS-DOM: un registro en domingo no le corta la racha a los demás', () => {
+  const ins = db.prepare(`INSERT INTO asistencia (usuario_id, usuario_nombre, fecha, hora_local, retardo) VALUES (?, 'x', ?, ?, 0)`);
+  const u1 = db.prepare(`SELECT id FROM usuarios WHERE email='orlando@serviciocristian.mx'`).get().id;
+  const u2 = db.prepare(`SELECT id FROM usuarios WHERE email='alejandra@serviciocristian.mx'`).get().id;
+  // viernes 8, sábado 9, domingo 10 (solo u2), lunes 11 de diciembre de 2034
+  for(const f of ['2034-12-08', '2034-12-09', '2034-12-11']) ins.run(u1, f, '09:10');
+  for(const f of ['2034-12-08', '2034-12-09', '2034-12-10', '2034-12-11']) ins.run(u2, f, '08:50');
+  assert.equal(A.racha(db, u1, '2034-12-11'), 3, 'el domingo no cuenta y 9:10 está en tolerancia');
+});
+test('ASIS-CONTEO: faltas, retardos y 3 retardos = 1 falta; antes de enero 2027 no cuenta', () => {
+  const ins = db.prepare(`INSERT INTO asistencia (usuario_id, usuario_nombre, fecha, hora_local, retardo) VALUES (?, 'x', ?, ?, 0)`);
+  const u1 = db.prepare(`SELECT id FROM usuarios WHERE email='orlando@serviciocristian.mx'`).get().id;
+  const u2 = db.prepare(`SELECT id FROM usuarios WHERE email='alejandra@serviciocristian.mx'`).get().id;
+  // Marzo 2035: lunes 5 a sábado 10 abre el taller (u2 registra todos). u1: 3 retardos, 1 falta (el 10), domingo 11 no cuenta.
+  for(const f of ['2035-03-05','2035-03-06','2035-03-07','2035-03-08','2035-03-09','2035-03-10','2035-03-11']) ins.run(u2, f, '08:30');
+  ins.run(u1, '2035-03-05', '09:16'); ins.run(u1, '2035-03-06', '09:30'); ins.run(u1, '2035-03-07', '10:00');
+  ins.run(u1, '2035-03-08', '09:15'); ins.run(u1, '2035-03-09', '08:00');
+  const c = A.conteoMes(db, '2035-03', '2035-03-12');
+  assert.equal(c.iniciado, true);
+  assert.equal(c.dias_laborales, 6);
+  const o = c.personas.find(p => p.usuario_id === u1);
+  assert.equal(o.faltas, 1); assert.deepEqual(o.fechas_faltas, ['2035-03-10']);
+  assert.equal(o.retardos, 3); assert.equal(o.faltas_por_retardos, 1); assert.equal(o.total_faltas, 2);
+  const a = c.personas.find(p => p.usuario_id === u2);
+  assert.equal(a.total_faltas, 0);
+  assert.equal(A.conteoMes(db, '2026-12', '2026-12-22').iniciado, false, 'diciembre 2026 no se cuenta');
 });

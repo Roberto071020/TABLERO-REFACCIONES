@@ -15,8 +15,8 @@ router.get('/estado', requireAuth, (req, res) => {
   // Mientras Roberto no marque la ubicación del taller, nadie queda bloqueado.
   const requiere = A.requiereRegistro(u) && !!taller;
   const r = db.prepare(`SELECT hora_local, retardo FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, fecha);
-  res.json({ fecha, requiere, registrado: !!r, hora: r ? r.hora_local : null, retardo: r ? !!r.retardo : false, racha: r ? A.racha(db, u.id, fecha) : 0,
-    taller_configurado: !!taller, hora_entrada: A.HORA_ENTRADA, remoto: require('../periodoRemoto').entradaRemota(u, fecha) });
+  res.json({ fecha, requiere, registrado: !!r, hora: r ? r.hora_local : null, retardo: r ? A.esRetardo(r.hora_local) : false, racha: r ? A.racha(db, u.id, fecha) : 0,
+    taller_configurado: !!taller, hora_entrada: A.HORA_ENTRADA, tolerancia: A.HORA_TOLERANCIA, remoto: require('../periodoRemoto').entradaRemota(u, fecha) });
 });
 
 router.post('/entrada', requireAuth, (req, res) => {
@@ -24,7 +24,7 @@ router.post('/entrada', requireAuth, (req, res) => {
   if(!A.requiereRegistro(u)) return res.status(400).json({ error:'Tu usuario no necesita registrar entrada.' });
   const { fecha, hora } = A.ahoraMX();
   const ya = db.prepare(`SELECT hora_local, retardo FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, fecha);
-  if(ya) return res.json({ ok:true, hora: ya.hora_local, retardo: !!ya.retardo, ya_registrado: true, racha: A.racha(db, u.id, fecha), primero: A.esPrimeroDelDia(db, u.id, fecha) });
+  if(ya) return res.json({ ok:true, hora: ya.hora_local, retardo: A.esRetardo(ya.hora_local), ya_registrado: true, racha: A.racha(db, u.id, fecha), primero: A.esPrimeroDelDia(db, u.id, fecha) });
   const remoto = require('../periodoRemoto').entradaRemota(u, fecha); // 3-dic-2026: Daniela desde casa (15-31 dic)
   const v = A.validarEntrada(A.leerTaller(db), req.body || {}, { remoto });
   if(!v.ok){
@@ -60,6 +60,13 @@ router.post('/taller', requireAuth, requireRole('admin'), (req, res) => {
 
 router.get('/hoy', requireAuth, requireRoleDueno('admin', 'jefe'), (req, res) => {
   res.json(A.entradasDeHoy(db));
+});
+
+// 22-dic-2026: conteo de faltas y retardos por mes (desde enero 2027). ?mes=AAAA-MM (por defecto el mes actual).
+router.get('/conteo', requireAuth, requireRoleDueno('admin', 'jefe'), (req, res) => {
+  const { fecha } = A.ahoraMX();
+  const mes = /^\d{4}-\d{2}$/.test(String(req.query.mes || '')) ? String(req.query.mes) : fecha.slice(0, 7);
+  res.json(A.conteoMes(db, mes, fecha));
 });
 
 router.get('/:id/foto', requireAuth, (req, res) => {

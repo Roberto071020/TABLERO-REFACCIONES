@@ -579,7 +579,7 @@ function vistaRegistroEntrada(e){
       <p style="font-size:17px;margin-bottom:20px;">Registra tu entrada para empezar el día.</p>
       <button id="btnEntrada" class="btn" style="font-size:20px;padding:16px 26px;width:100%;" onclick="document.getElementById('fotoEntrada').click()">📸 Registrar mi entrada</button>
       <input id="fotoEntrada" type="file" accept="image/*" capture="user" style="display:none;" onchange="enviarEntrada(this)">
-      <p class="subtle" style="margin-top:14px;">${e.remoto ? '🏠 Estos días registras tu entrada desde casa: solo se toma la foto.' : 'Se toma una foto y se revisa que estés en el taller.'}<br>La entrada es a las ${esc(e.hora_entrada || '9:00')}.</p>
+      <p class="subtle" style="margin-top:14px;">${e.remoto ? '🏠 Estos días registras tu entrada desde casa: solo se toma la foto.' : 'Se toma una foto y se revisa que estés en el taller.'}<br>La entrada es a las ${esc(e.hora_entrada || '9:00')}${e.tolerancia ? ` (tolerancia hasta las ${esc(e.tolerancia)})` : ''}.</p>
       <div id="msgEntrada" style="margin-top:10px;"></div>
     </div>`;
 }
@@ -785,11 +785,29 @@ function seccionEntradasHoy(a){
       ontoggle="try{ localStorage.setItem('sc_entradas_abiertas', this.open ? '1' : '0'); }catch(e){}">
     <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <b style="font-size:17px;">🕘 Entradas de hoy <span class="subtle" style="font-weight:400;font-size:14px;">(toca para abrir o cerrar)</span></b>
-      <span class="subtle">Entrada ${esc(a.hora_entrada)} · ${a.resumen.a_tiempo} a tiempo · ${a.resumen.retardos ? `<b style="color:#b91c1c;">${a.resumen.retardos} retardo(s)</b>` : '0 retardos'} · ${a.resumen.sin_registro} sin registro</span>
+      <span class="subtle">Entrada ${esc(a.hora_entrada)}${a.tolerancia ? ` (tolerancia ${esc(a.tolerancia)})` : ''} · ${a.resumen.a_tiempo} a tiempo · ${a.resumen.retardos ? `<b style="color:#b91c1c;">${a.resumen.retardos} retardo(s)</b>` : '0 retardos'} · ${a.resumen.sin_registro} sin registro</span>
     </summary>
     <div style="margin-top:6px;">${a.personas.map(fila).join('')}
+    ${conteoAsistenciaHtml(a.conteo)}
     <div style="text-align:right;margin-top:8px;"><button class="btn ghost small" onclick="marcarUbicacionTaller()">Volver a marcar ubicación del taller</button></div></div>
   </details>`;
+}
+// 22-dic-2026, Roberto: "a partir de Enero necesito que lleves el conteo de las inasistencias y retardos de cada quien
+// tomando en cuenta que 3 retardos equivalen a una falta y la tolerancia para el retardo es hasta las 9:15".
+function conteoAsistenciaHtml(c){
+  if(!c) return '';
+  const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  const nombreMes = m => `${MESES[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+  if(!c.iniciado) return `<p class="subtle" style="margin:12px 0 0;padding-top:10px;border-top:1px solid var(--border);">📊 El conteo de faltas y retardos empieza el 1 de enero de 2027 (${c.retardos_por_falta} retardos = 1 falta).</p>`;
+  const fila = p => `<tr><td style="padding:5px 4px;">${esc(p.nombre)}</td>
+      <td style="text-align:center;" title="${esc(p.fechas_faltas.join(', '))}">${p.faltas}</td>
+      <td style="text-align:center;" title="${esc(p.detalle_retardos.map(r => r.fecha.slice(8) + ' ' + r.hora).join(', '))}">${p.retardos}</td>
+      <td style="text-align:center;font-weight:700;${p.total_faltas ? 'color:#b91c1c;' : ''}">${p.total_faltas}</td></tr>`;
+  return `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+    <b>📊 Faltas y retardos de ${esc(nombreMes(c.mes))}</b> <span class="subtle" style="font-size:13px;">${c.dias_laborales} día(s) laborales · ${c.retardos_por_falta} retardos = 1 falta</span>
+    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:6px;">
+      <thead><tr class="subtle" style="font-size:13px;"><th style="text-align:left;">Persona</th><th>Faltas</th><th>Retardos</th><th>Total faltas</th></tr></thead>
+      <tbody>${c.personas.map(fila).join('')}</tbody></table></div></div>`;
 }
 // Si alguien olvida su contraseña, Roberto le genera una nueva desde "Entradas de hoy" (🔑).
 function robNuevaPassword(id, nombre){
