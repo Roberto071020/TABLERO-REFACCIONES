@@ -286,8 +286,10 @@ const conAgenda = (fuente, rol = 'orlando') => { const f = (db, u) => { let l = 
 // en riesgo antes de entregar (ver server/mensajesClientes.js).
 const MC = () => require('./mensajesClientes');
 // 21-dic-2026: escalamiento por rol (Vanessa al momento, Dani a las 2 h, Ale a las 4 h; ver server/mensajesClientes.js).
-const conMensajes = (fuente, rol) => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(MC().pushEquipo(db, new Date(), rol)); }catch(e){} return l; }; f.porUsuario = fuente.porUsuario; return f; };
-const fuenteVanessa = db => { try{ return MC().pushEquipo(db, new Date(), 'vanessa'); }catch(e){ return []; } };
+// 23-dic-2026 (Roberto: "debe avisar que se debe reprogramar por inasistencia"): citas no cumplidas, misma escala.
+const reprogramar = (db, rol) => { try{ return require('./agendaRevisiones').pushReprogramar(db, new Date(), rol); }catch(e){ console.error('[push] reprogramar', e && e.message); return []; } };
+const conMensajes = (fuente, rol) => { const f = (db, u) => { let l = fuente(db, u); try{ l = l.concat(MC().pushEquipo(db, new Date(), rol)); }catch(e){} return l.concat(reprogramar(db, rol)); }; f.porUsuario = fuente.porUsuario; return f; };
+const fuenteVanessa = db => { let l = []; try{ l = MC().pushEquipo(db, new Date(), 'vanessa'); }catch(e){} return l.concat(reprogramar(db, 'vanessa')); };
 const conVigilanciaRoberto = fuente => db => { let l = fuente(db); try{ l = l.concat(MC().pushRoberto(db), MC().vencidosRoberto(db), MC().pushRiesgoRoberto(db)); }catch(e){} return l; };
 const FUENTES = { orlando: conAgenda(conPatio(pendientesOrlando, P.pushOrlando)), atencion_cliente: conAgenda(conMensajes(conPeriodoRemoto(conParticulares(pendientesAlejandra, 'alejandra'), piezasEntregadas), 'atencion_cliente'), 'atencion_cliente'),
   operativo: conAgenda(conMensajes(conPeriodoRemoto(conParticulares(conPatio(pendientesDaniela, P.pushDaniela), 'daniela'), avisosClientes), 'operativo'), 'operativo'),

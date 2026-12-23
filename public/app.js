@@ -379,7 +379,7 @@ const TABS = [
   {k:'pendientes-hoy', label:'Pendientes de hoy', roles:['atencion_cliente','admin','jefe']},
   // 18-nov-2026 (Roberto): unidades entregadas con algo pendiente (vale). Toda la oficina y Beto las pueden cerrar.
   {k:'particulares', label:'Particulares', roles:['beto','atencion_cliente','operativo','admin','jefe']}, // 24-nov-2026
-  {k:'agenda', label:'📅 Agenda de revisiones', roles:['orlando','atencion_cliente','admin','jefe']}, // 12-dic-2026
+  {k:'agenda', label:'📅 Agenda de revisiones', roles:['orlando','atencion_cliente','admin','jefe','vanessa','operativo']}, // 12-dic-2026; Vanessa y Dani desde el 23-dic (reprogramar)
   {k:'vales', label:'Entregadas con pendiente', roles:['atencion_cliente','operativo','orlando','vanessa','beto','admin','jefe']},
   {k:'kanban', label:'Kanban', roles:['operativo','admin','jefe']},
   {k:'autosurtidos', label:'Autosurtidos', roles:['operativo','admin','jefe']},
@@ -1994,6 +1994,31 @@ async function bloqueRevisionesHoy(){
       <b>${agHora(c.hora)}</b>${c.duracion >= 60 ? ' <span class="badge ambar">Daño fuerte</span>' : ''} · ${esc(c.vehiculo || '')} ${c.cliente_nombre ? '· ' + esc(c.cliente_nombre) : ''}
       <span class="badge ${AG_ESTADO[c.estado][0]}">${AG_ESTADO[c.estado][1]}</span></div>`);
 }
+// 23-dic-2026. Roberto: "el sistema también debe avisar que se debe reprogramar por inasistencia". Sale en el inicio de
+// Vanessa, Dani, Ale y Roberto, y arriba de la agenda, hasta que se le da nueva fecha o se cancela.
+function agPorReprogramar(lista){
+  return seccionInicio('rev-reprog', '📞 Citas por reprogramar', 'No llegaron a su cita: llámales para darles nueva fecha.', lista || [], c => {
+    const tel = String(c.cliente_telefono || '').replace(/\D/g, '');
+    const b = (txt, accion, cls) => `<button class="btn small ${cls || 'secondary'}" onclick="agAccion(${c.id}, '${accion}')">${txt}</button>`;
+    return `<div class="card" style="text-align:left;padding:10px 12px;margin:6px 0;border-left:4px solid #dc2626;">
+      <div><b>${esc(c.vehiculo || 'Sin vehículo')}</b> <span class="badge ${c.sin_marcar ? 'ambar' : 'rojo'}">${c.sin_marcar ? '¿Llegó? Sin marcar' : 'No llegó'}</span></div>
+      <div class="subtle" style="font-size:13px;margin:2px 0 6px;">Cita: ${agFecha(c.fecha)} ${agHora(c.hora)}${[c.cliente_nombre, c.aseguradora, c.numero_siniestro].filter(Boolean).map(x => ' · ' + esc(x)).join('')}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${c.sin_marcar ? b('🚗 Llegó', 'llego', ' ') + b('No llegó', 'no_llego') : ''}
+        ${tel ? `<a class="btn small secondary" href="tel:${tel}">📞 ${esc(c.cliente_telefono)}</a>` : ''}
+        <button class="btn small" onclick="agReprogramar(${c.id})">📅 Nueva fecha</button>
+        ${b('Cancelar cita', 'cancelar', 'ghost')}
+      </div></div>`;
+  });
+}
+async function bloquePorReprogramar(){
+  if(!currentUser || !['vanessa','operativo','atencion_cliente','admin','jefe'].includes(currentUser.rol)) return '';
+  try{ return agPorReprogramar((await api('GET', '/api/agenda-revisiones?dias=1', null, { silent:true })).por_reprogramar); }catch(e){ return ''; }
+}
+async function agReprogramar(id){
+  try{ AG_DATA = await api('GET', '/api/agenda-revisiones?dias=12'); }catch(e){ return; }
+  agMover(id);
+}
 async function viewAgenda(){
   const q = AG_DESDE ? `?desde=${AG_DESDE}&dias=6` : '?dias=6';
   AG_DATA = await api('GET', '/api/agenda-revisiones' + q);
@@ -2009,6 +2034,7 @@ async function viewAgenda(){
       <button class="btn small secondary" onclick="AG_DESDE='${mover(7)}';render();">Semana siguiente ▶</button>
       <button class="btn small" style="margin-left:auto;" onclick="agNueva('transito')">➕ Agendar revisión</button>
     </div>
+    ${agPorReprogramar(d.por_reprogramar)}
     ${piso.length ? `<details id="ag-piso" ${secEstado('ag-piso') === false ? '' : 'open'} ontoggle="secGuardar('ag-piso', this.open)" style="margin:6px 0 14px;"><summary style="cursor:pointer;font-weight:700;">🏭 En piso sin revisión agendada <span class="badge gris">${piso.length}</span></summary>
       ${piso.map(u => `<div class="card" style="text-align:left;padding:8px 12px;margin:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <span>${esc([u.vehiculo, u.placas, u.aseguradora, u.numero].filter(Boolean).join(' · '))}${u.fecha_ingreso ? ` <span class="subtle">· ingresó ${fechaCorta(u.fecha_ingreso)}</span>` : ''}</span>
@@ -2104,11 +2130,12 @@ async function agGuardar(){
 async function agAccion(id, accion){
   const txt = { cancelar:'¿Cancelar esta cita?', no_llego:'¿Marcar que no llegó?' }[accion];
   if(txt && !confirm(txt)) return;
-  try{ await api('POST', `/api/agenda-revisiones/${id}/accion`, { accion }); toast(accion === 'llego' ? 'Listo, Orlando ya tiene el aviso.' : 'Listo.', 'success'); render(); }catch(e){}
+  try{ await api('POST', `/api/agenda-revisiones/${id}/accion`, { accion }); toast(accion === 'llego' ? 'Listo, llegada registrada.' : accion === 'no_llego' ? 'Queda en "Citas por reprogramar" hasta darle nueva fecha.' : 'Listo.', 'success'); render(); }catch(e){}
 }
 function agMover(id){
   const dias = (AG_DATA && AG_DATA.dias) || [];
   let c = null; dias.forEach(d => d.citas.forEach(x => { if(x.id === id) c = x; }));
+  if(!c) c = ((AG_DATA && AG_DATA.por_reprogramar) || []).find(x => x.id === id); // 23-dic-2026
   if(!c) return;
   showModal(`<h3 style="margin-top:0;">Mover revisión</h3><p>${esc(c.vehiculo || '')} ${c.cliente_nombre ? '· ' + esc(c.cliente_nombre) : ''}</p>
     <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:600;"><input type="checkbox" style="width:22px;height:22px;flex:none;" id="ag_fuerte" ${c.duracion >= 60 ? 'checked' : ''} onchange="agRefrescarHoras(${id})"> Daño fuerte (ocupa la hora completa)</label></div>
@@ -2179,7 +2206,7 @@ async function bloqueMisPendientes(){
         <div>${h.cierre_auto ? `🤖 Se cerró solo: ${esc(h.cierre_auto)}` : `💬 <b>${esc(h.completado_por_nombre || h.responsable_nombre || '')}:</b> ${esc(h.comentario_cierre)}`}</div></div>`).join('')}
     </details>`;
   }
-  html = agendaHoy + html;
+  html = await bloquePorReprogramar() + agendaHoy + html;
   return html ? `<div style="margin-bottom:8px;">${html}</div>` : '';
 }
 // 10-dic-2026. Roberto: "Necesito los comentarios y que el sistema lo revise solo". Hecho pide qué se hizo (lo ve
