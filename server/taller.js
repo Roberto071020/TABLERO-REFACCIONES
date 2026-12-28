@@ -19,6 +19,8 @@ const TALLERES = {
     rolesCargaMasiva: ['operativo','admin'],
     rolesArmadoExtra: [],
     rolesExentosEntrada: ['admin', 'jefe'],
+    mensajes: null,          // escala de siempre: Vanessa, Dani, Ale (server/mensajesClientes.js)
+    responsables: {},        // el usuario de cada rol, tal cual
     esSC: true
   },
   // 2-dic-2026. Roberto: "De GNP solo reciben los terceros" (en el sistema se registran como GNP).
@@ -35,7 +37,7 @@ const TALLERES = {
     // Quién hace en Pits Boca lo que en Servicio Cristian hace cada persona (archivo del 2-dic-2026): Carolina recibe,
     // toma fotos, da seguimiento a refacciones, reparte trabajos y revisa calidad; Melany atiende al cliente.
     usuarioEjemplo: 'cesar.caballero', // en la pantalla de entrada
-    personas: { Beto:'Carolina', Daniela:'Carolina', Orlando:'Carolina', Vanessa:'Carolina', Alejandra:'Melany', Ale:'Melany' },
+    personas: { Beto:'Carolina', Daniela:'Carolina', Orlando:'Carolina', Vanessa:'Carolina', Dani:'Carolina', Alejandra:'Melany', Ale:'Melany' },
     // 3-dic-2026. Roberto: "El que cambiaría sería el mío ya que para Pits utilizo pitsboca@hotmail.com" (copias de
     // los seguimientos a GNP; los dos contactos de GNP se quedan igual).
     ccGnp: 'cristian.hernandezortiz@gnp.com.mx, luis.ramirezalvarez@gnp.com.mx, pitsboca@hotmail.com',
@@ -49,6 +51,11 @@ const TALLERES = {
     pantallasJefe: { 'carolina.sanchez': ['revision', 'patio', 'refacciones'] },
     // 7-dic-2026. Roberto: "necesito que aquí todos registren su entrada menos yo".
     rolesExentosEntrada: ['admin'],
+    // 28-dic-2026. Roberto: "los cambios se deben hacer en ambos". Aquí no hay Vanessa: los mensajes a clientes y las citas
+    // por reprogramar le tocan a Melany desde el principio, a las 2 h y a las 4 h (a las 4 h también a Roberto).
+    mensajes: { escala: { atencion_cliente:[0, 2, 4] }, quien: 'Melany' },
+    // Pendientes automáticos que en Servicio Cristian son de Daniela, Orlando o Beto: aquí los lleva Carolina.
+    responsables: { operativo:'carolina.sanchez', orlando:'carolina.sanchez', beto:'carolina.sanchez' },
     esSC: false
   }
 };
@@ -58,4 +65,12 @@ function taller(){
   return TALLERES[clave] || TALLERES['servicio-cristian'];
 }
 
-module.exports = new Proxy({}, { get: (_, k) => k === 'TALLERES' ? TALLERES : taller()[k] });
+// Id de quien hace en este taller lo que en Servicio Cristian hace el usuario de ese rol (o null).
+function idResponsable(db, rol){
+  const email = (taller().responsables || {})[rol];
+  const u = (email && db.prepare('SELECT id FROM usuarios WHERE email = ? AND activo = 1').get(email))
+    || db.prepare('SELECT id FROM usuarios WHERE rol = ? AND activo = 1 ORDER BY id LIMIT 1').get(rol);
+  return u ? u.id : null;
+}
+
+module.exports = new Proxy({}, { get: (_, k) => k === 'TALLERES' ? TALLERES : k === 'idResponsable' ? idResponsable : taller()[k] });

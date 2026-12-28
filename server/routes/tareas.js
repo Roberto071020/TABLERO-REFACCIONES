@@ -56,7 +56,8 @@ router.get('/equipo/hechos', requireAuth, (req, res)=>{
 // 28-dic-2026: si el pendiente pide un dato del tablero y sigue vacío, no se cierra (ver TA.faltaParaCerrar).
 // Solo Roberto puede cerrarlo de todos modos (forzar), después de ver qué falta.
 function noSePuedeCerrar(t, req){
-  const yo = req.session.user, dueno = ['admin','jefe'].includes(yo.rol) && !yo.supervisa;
+  // En Pits Boca Carolina y Juan José son 'jefe' pero no el dueño: mismo criterio que la entrada (server/taller.js).
+  const yo = req.session.user, dueno = require('../taller').rolesExentosEntrada.includes(yo.rol) && !yo.supervisa;
   if(dueno && (req.body || {}).forzar) return null;
   const falta = TA.faltaParaCerrar(db, t);
   if(!falta) return null;

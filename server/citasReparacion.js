@@ -41,7 +41,7 @@ function asegurarEsquema(db){
   }
 }
 
-const responsableDe = (db, rol) => { const u = db.prepare(`SELECT id FROM usuarios WHERE rol = ? AND activo = 1 ORDER BY id LIMIT 1`).get(rol); return u ? u.id : null; };
+const responsableDe = (db, rol) => require('./taller').idResponsable(db, rol); // 28-dic-2026: en Pits Boca, Carolina
 const esCirculando = s => s.ingreso_tipo === 'circulando' || /tr[aá]nsito/i.test(String(s.ubicacion || ''));
 const unidadTxt = s => [s.vehiculo, s.placas, s.numero].filter(Boolean).join(' · ');
 

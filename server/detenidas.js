@@ -76,12 +76,12 @@ function resolverPorRefacciones(db, id, usuario, nota){
   registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id:id, accion:'edicion', campo:'estado_produccion', valor_anterior:'detenido', valor_nuevo:etapa, usuario });
   registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id:id, accion:'detenida_resuelta', campo:'detenido_motivo',
     valor_anterior: motivo, valor_nuevo: `${etapa} — resuelta por refacciones${texto ? ': ' + texto : ''}`, usuario });
-  const beto = db.prepare(`SELECT id FROM usuarios WHERE rol = 'beto' AND activo = 1 ORDER BY id LIMIT 1`).get();
+  const beto = require('./taller').idResponsable(db, 'beto');
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone:'America/Mexico_City', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
   db.prepare(`INSERT INTO tareas (siniestro_id, tipo, descripcion, responsable_id, fecha_limite, estado, origen, disparador, creado_por)
     VALUES (?, 'pendiente', ?, ?, ?, 'pendiente', 'automatica', 'detenida_resuelta', ?)`).run(id,
     `${s.vehiculo || s.numero}: ${usuario && usuario.nombre ? usuario.nombre.split(' ')[0] : 'Refacciones'} resolvió "${(MOTIVOS[motivo] || {}).etiqueta || motivo}"${texto ? ' (' + texto + ')' : ''}. La unidad regresó a ${etapa}: sigue con la reparación.`,
-    beto ? beto.id : null, hoy, usuario && usuario.id ? usuario.id : null);
+    beto, hoy, usuario && usuario.id ? usuario.id : null);
   return { ok:true, etapa };
 }
 

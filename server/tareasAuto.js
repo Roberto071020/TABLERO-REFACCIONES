@@ -112,7 +112,7 @@ function faltaParaCerrar(db, t, hoy = new Date(Date.now() - 6 * 3600000).toISOSt
   }
   if(clase === 'entrega' && /registr/.test(d) && !s.fecha_entrega_real) return 'la entrega sigue sin registrarse en el tablero';
   if(/(carg|captur|sub)\w*[^.;]{0,40}pedido/.test(d) && !db.prepare('SELECT 1 FROM pedidos WHERE siniestro_id = ?').get(s.id)) return 'la unidad sigue sin pedido cargado en el tablero';
-  if(clase === 'piezas' && /(marc|registr|confirm|recibe|recibir|recibel|recibid)/.test(d) && /recib/.test(d)){
+  if((clase === 'piezas' || (t.responsable_rol === 'jefe' && /pieza|pedido|refacc/.test(d))) && /(marc|registr|confirm|recibe|recibir|recibel|recibid)/.test(d) && /recib/.test(d)){
     const r = db.prepare(`SELECT SUM(CASE WHEN pz.estatus NOT IN (${PIEZA_LISTA.map(() => '?').join(',')}) THEN 1 ELSE 0 END) faltan,
         SUM(CASE WHEN pz.estatus = 'Recibida físicamente' AND substr(COALESCE(pz.fecha_recepcion,''),1,10) >= ? THEN 1 ELSE 0 END) nuevas
       FROM piezas pz JOIN pedidos p ON p.id = pz.pedido_id WHERE p.siniestro_id = ?`).get(...PIEZA_LISTA, String(t.creado_en || '').slice(0, 10), s.id);

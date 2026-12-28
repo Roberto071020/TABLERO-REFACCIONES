@@ -43,6 +43,9 @@ function transformar(ruta, texto){
   if(ruta === '/app.js' && taller.aseguradoras){
     texto = texto.replace(/^const ASEGURADORAS = \[[^\]]*\];/m, 'const ASEGURADORAS = ' + JSON.stringify(taller.aseguradoras) + ';');
   }
+  // 28-dic-2026: quién es responsable de los mensajes a clientes en este taller.
+  if(ruta === '/app.js' && taller.mensajes) texto = texto.split('Vane es la responsable;').join(taller.mensajes.quien + ' es la responsable;')
+    .split('les llega un aviso a Vane, Ale y Dani;').join('le llega un aviso a ' + taller.mensajes.quien + ';');
   if(ruta === '/app.js' || ruta === '/fotos.js' || ruta === '/reporte-dia.html') texto = cambiarPersonas(texto);
   return texto;
 }

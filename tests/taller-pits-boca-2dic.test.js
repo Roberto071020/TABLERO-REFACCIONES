@@ -94,3 +94,28 @@ test('PB-3: el corte de las 3 junta en Carolina lo de Beto, Daniela y Orlando', 
   assert.deepEqual(d.personas.map(p => p.nombre), ['Carolina', 'Melany']);
   assert.match(d.texto, /Generado por Pits Boca/);
 });
+
+test('PB-9 (28-dic): mensajes a clientes y citas son de Melany; lo de refacciones, de Carolina; solo Roberto cierra a la fuerza', async () => {
+  const MC = require('../server/mensajesClientes'), T = require('../server/taller');
+  assert.deepEqual(MC.ESCALA_MENSAJES, { atencion_cliente:[0, 2, 4] });
+  const id = e => db.prepare('SELECT id FROM usuarios WHERE email = ?').get(e).id;
+  for(const r of ['operativo', 'beto', 'orlando']) assert.equal(T.idResponsable(db, r), id('carolina.sanchez'));
+  assert.equal(T.idResponsable(db, 'atencion_cliente'), id('melany.silva'));
+  const js = await (await fetch(URL + '/app.js')).text();
+  assert.match(js, /Melany es la responsable; si ves uno pendiente/);
+  assert.match(js, /le llega un aviso a Melany; a las 4 horas/);
+  assert.ok(!/(?<![\p{L}\p{N}_])(Vanessa|Dani|Ale|Beto|Orlando)(?![\p{L}\p{N}_])/u.test(js), 'sin nombres de Servicio Cristian');
+  // Aviso al celular con nombres de Pits Boca y agenda sin marcar para Melany.
+  const push = require('../server/push'); push.asegurarTablas(db);
+  db.prepare("INSERT INTO push_suscripciones (usuario_id, endpoint, p256dh, auth) VALUES (?, 'https://push.example/m', 'k', 'a')").run(id('melany.silva'));
+  let p; await push.enviarAUsuario(db, id('melany.silva'), { titulo:'Prueba', cuerpo:'Avísale a Beto' }, async (s, x) => { p = JSON.parse(x); });
+  assert.equal(p.cuerpo, 'Avísale a Carolina');
+  const AG = require('../server/agendaRevisiones'); AG.asegurar(db);
+  db.prepare("INSERT INTO agenda_revisiones (fecha, hora, tipo, vehiculo, estado, no_llego_en) VALUES ('2026-12-28','10:00','transito','Versa','no_llego','2026-12-28 17:00:00')").run();
+  assert.equal(AG.pushReprogramar(db, new Date('2026-12-28T11:05:00-06:00'), 'atencion_cliente').length, 1);
+  // Carolina (jefe) no puede cerrar a la fuerza.
+  const sid = Number(db.prepare("INSERT INTO siniestros (numero, aseguradora, vehiculo, ubicacion) VALUES ('PB9','GNP','Versa','Piso')").run().lastInsertRowid);
+  const t = db.prepare(`SELECT t.*, 'jefe' responsable_rol FROM tareas t WHERE id = ?`).get(db.prepare("INSERT INTO tareas (siniestro_id, descripcion, estado, responsable_id) VALUES (?, 'Captura el teléfono del cliente', 'pendiente', ?)").run(sid, id('carolina.sanchez')).lastInsertRowid);
+  assert.match(require('../server/tareasAuto').faltaParaCerrar(db, t), /teléfono/);
+  assert.deepEqual(T.rolesExentosEntrada, ['admin']);
+});

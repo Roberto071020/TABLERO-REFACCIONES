@@ -333,7 +333,9 @@ function quitarSuscripcion(db, usuarioId, endpoint){
 // Manda un aviso a todos los celulares del usuario. `enviar` se puede reemplazar en pruebas.
 async function enviarAUsuario(db, usuarioId, aviso, enviar){
   const subs = db.prepare('SELECT * FROM push_suscripciones WHERE usuario_id = ?').all(usuarioId);
-  const payload = JSON.stringify({ titulo: aviso.titulo, cuerpo: aviso.cuerpo, tag: aviso.tag || aviso.clave || 'sc', url: aviso.url || '/' }); // url: 13-nov-2026, el aviso del reporte abre su página
+  // 28-dic-2026: en Pits Boca los avisos también llevan los nombres de su equipo (igual que las pantallas).
+  const nom = require('./taller').personas ? require('./marcaTaller').cambiarPersonas : t => t;
+  const payload = JSON.stringify({ titulo: nom(String(aviso.titulo || '')), cuerpo: nom(String(aviso.cuerpo || '')), tag: aviso.tag || aviso.clave || 'sc', url: aviso.url || '/' }); // url: 13-nov-2026, el aviso del reporte abre su página
   let enviados = 0;
   for(const s of subs){
     try{

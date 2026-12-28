@@ -91,11 +91,13 @@ const unidad = t => [t.vehiculo, t.placas, t.numero].filter(Boolean).join(' · '
 // a la otra persona se deslinda la anterior". Escalamiento acumulativo:
 //   al aparecer -> Vanessa; a las 2 h -> Vanessa y Daniela; a las 4 h -> Vanessa, Daniela y Alejandra (y Roberto, aparte).
 // A cada quien le llega solo el nivel más alto que ya alcanzó; cada nivel avisa una sola vez.
-const ESCALA_MENSAJES = { vanessa:[0, 2, 4], operativo:[2, 4], atencion_cliente:[4] };
+// 28-dic-2026: en Pits Boca todo es de Melany (ver server/taller.js).
+const PROPIO = require('./taller').mensajes;
+const ESCALA_MENSAJES = PROPIO ? PROPIO.escala : { vanessa:[0, 2, 4], operativo:[2, 4], atencion_cliente:[4] };
 const NIVEL_MSG = {
   0: { pre:'msg0', titulo:'💬 Mensaje al cliente por enviar' },
-  2: { pre:'msg2', titulo:'⏰ Mensaje al cliente sin enviar (2 h): Vane y Dani' },
-  4: { pre:'msg4e', titulo:'🚨 Mensaje al cliente sin enviar (4 h): Vane, Dani y Ale' }
+  2: { pre:'msg2', titulo:'⏰ Mensaje al cliente sin enviar (2 h)' + (PROPIO ? '' : ': Vane y Dani') },
+  4: { pre:'msg4e', titulo:'🚨 Mensaje al cliente sin enviar (4 h)' + (PROPIO ? '' : ': Vane, Dani y Ale') }
 };
 function pushEquipo(db, ahora = new Date(), rol = 'vanessa'){
   const escala = ESCALA_MENSAJES[rol] || [];
@@ -111,7 +113,7 @@ function pushEquipo(db, ahora = new Date(), rol = 'vanessa'){
 function pushRoberto(db, ahora = new Date()){
   return listar(db, ahora).tarjetas.filter(t => t.horas_pendiente >= HORAS_ROBERTO).map(t => ({
     clave:`msg4-${claveDe(t)}-${t.pendiente_desde}`, titulo:'🚨 Cliente sin su mensaje (4 h)',
-    cuerpo:`${unidad(t)}${t.cliente_nombre ? ' · ' + t.cliente_nombre : ''}: ${t.motivo}. Ni Vane, ni Ale, ni Dani lo han mandado.` }));
+    cuerpo:`${unidad(t)}${t.cliente_nombre ? ' · ' + t.cliente_nombre : ''}: ${t.motivo}. ${PROPIO ? PROPIO.quien + ' no lo ha mandado.' : 'Ni Vane, ni Ale, ni Dani lo han mandado.'}` }));
 }
 
 // Una vez al día: pendientes con 2 o más días vencidos, por persona.
