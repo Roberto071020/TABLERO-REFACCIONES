@@ -115,7 +115,8 @@ function calcularCorteTarde(db, ahora = new Date()){
   seguro(() => {
     const A = require('./asistencia');
     const e = A.entradasDeHoy(db);
-    if(e.taller_configurado) sinEntrada = e.personas.filter(p => !p.hora).map(p => p.nombre.split(' ')[0]);
+    // 28-dic-2026: ni en festivo oficial ni a quien Roberto ya le justificó el día.
+    if(e.taller_configurado && !e.festivo) sinEntrada = e.personas.filter(p => !p.hora && !p.justificado).map(p => p.nombre.split(' ')[0]);
   });
 
   // 2-dic-2026: en Pits Boca una misma persona hace lo de varias (Carolina: lo de Beto, Daniela y Orlando); sus pendientes
@@ -132,7 +133,7 @@ function calcularCorteTarde(db, ahora = new Date()){
   }
   // 18-dic-2026 (Roberto): pendientes atrasados con sus días de retraso, por persona (ver server/pendientesAtrasados.js).
   const atrasados = seguro(() => require('./pendientesAtrasados').calcularPendientesAtrasados(db, ahora), null);
-  const datos = { fecha: hoy, fecha_texto: fechaLarga(ahora), personas, sin_entrada: sinEntrada, atrasados };
+  const datos = { titulo: require('./diasLaborales').esSabado(hoy) ? 'Corte del sábado' : 'Corte de las 3', fecha: hoy, fecha_texto: fechaLarga(ahora), personas, sin_entrada: sinEntrada, atrasados };
   datos.pendientes = personas.reduce((n, p) => n + p.renglones.length, 0);
   datos.texto = textoWhatsApp(datos);
   return datos;
@@ -140,7 +141,7 @@ function calcularCorteTarde(db, ahora = new Date()){
 
 // Formato WhatsApp: *negritas*, renglones cortos.
 function textoWhatsApp(d){
-  const b = [`*⏱️ CORTE DE LAS 3 – ${d.fecha_texto}*`, '_Lo que sigue pendiente de hoy. Hay tiempo de resolverlo antes de salir._'];
+  const b = [`*⏱️ ${(d.titulo || 'Corte de las 3').toUpperCase()} – ${d.fecha_texto}*`, '_Lo que sigue pendiente de hoy. Hay tiempo de resolverlo antes de salir._'];
   if(d.atrasados && d.atrasados.personas.length){
     const t = require('./pendientesAtrasados').textoPendientesAtrasados(d.atrasados);
     if(t) b.push(t);

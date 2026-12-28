@@ -12,6 +12,16 @@ const db = require('../db');
 const { calcularReporteArranque } = require('../reporteArranque');
 const router = express.Router();
 
+// 28-dic-2026 (Roberto: "que no lleguen reportes fuera el horario"): domingo, festivo oficial o (el corte) ya cerrado el
+// taller, no se entrega reporte. ?forzar=1 para consultarlo de todos modos.
+function sinReporte(tipo, req, res){
+  const motivo = req.query.forzar === '1' ? null : require('../diasLaborales').motivoSinReporte(tipo);
+  if(!motivo) return false;
+  if(req.query.formato === 'texto') res.type('text/plain; charset=utf-8').send('SIN REPORTE: ' + motivo);
+  else res.json({ sin_reporte: true, motivo, texto: 'SIN REPORTE: ' + motivo });
+  return true;
+}
+
 function claveValida(recibida){
   const esperada = process.env.REPORTE_TOKEN;
   if(!esperada || !recibida) return false;
@@ -25,6 +35,7 @@ router.get('/reporte-arranque', (req, res)=>{
   const auth = req.get('authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if(!claveValida(token)) return res.status(401).json({ error:'Clave inválida.' });
+  if(sinReporte('arranque', req, res)) return;
   const r = calcularReporteArranque(db);
   require('../avisoReportes').enviarAvisoReportes(db).catch(() => {}); // 13-nov-2026
   const formato = req.query.formato;
@@ -38,6 +49,7 @@ router.get('/corte-tarde', (req, res)=>{
   const auth = req.get('authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if(!claveValida(token)) return res.status(401).json({ error:'Clave inválida.' });
+  if(sinReporte('corte', req, res)) return;
   const r = require('../corteTarde').calcularCorteTarde(db);
   require('../avisoReportes').enviarAvisoReportes(db).catch(() => {}); // 13-nov-2026
   if(req.query.formato === 'texto') return res.type('text/plain; charset=utf-8').send(r.texto);

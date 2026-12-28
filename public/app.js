@@ -357,7 +357,7 @@ const LABEL_ACCION = {
   correo_aprobado: 'Correo aprobado (borrador/sandbox)', correo_descartado: 'Correo descartado',
   exclusion_temporal: 'Proveedor excluido de un envío puntual', reversion: 'Carga masiva revertida',
   login: 'Inicio de sesión', logout: 'Cierre de sesión', password_reseteada_por_admin: 'Contraseña reseteada por administrador',
-  fusion: 'Unidades duplicadas juntadas', no_reparar: 'Unidad marcada como "No reparar"', retirada_taller: 'Unidad retirada del taller' // 27-nov-2026
+  fusion: 'Unidades duplicadas juntadas', no_reparar: 'Unidad marcada como "No reparar"', retirada_taller: 'Unidad retirada del taller', archivado_con_motivo: 'Unidad archivada' // 27-nov-2026
 };
 const LABEL_CAMPO = {
   estatus_operativo: 'Estatus operativo', estatus_inpart: 'Estatus Inpart', fecha_prevista: 'Fecha promesa',
@@ -764,7 +764,9 @@ function lanzarConfeti(canvas, op = {}){
 }
 
 // Inicio de Roberto: quién ya llegó hoy.
+let ASIS = null; // 28-dic-2026: para "Justificar" (personas y conteo del mes)
 function seccionEntradasHoy(a){
+  ASIS = a;
   if(!a) return '';
   if(!a.taller_configurado) return cajaInicio(`<b>📍 Activa el registro de entrada</b>
     <p class="subtle" style="margin:4px 0 10px;">Estando en el taller, abre SC Control en tu celular y presiona este botón. Desde ese momento el equipo tendrá que registrar su entrada al abrir el tablero.</p>
@@ -772,7 +774,7 @@ function seccionEntradasHoy(a){
   const fila = p => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);">
       <span style="font-weight:600;">${esc(p.nombre)}${p.puesto ? ` <span class="subtle" style="font-weight:400;font-size:13px;">${esc(p.puesto)}</span>` : ''}</span>
       <span style="display:flex;gap:8px;align-items:center;">
-        ${p.hora ? `<span class="badge ${p.retardo ? 'rojo' : 'verde'}">${esc(p.hora)}${p.retardo ? ' · retardo' : ''}</span>` : '<span class="badge gris">Sin registro</span>'}
+        ${p.hora ? `<span class="badge ${p.retardo ? 'rojo' : 'verde'}">${esc(p.hora)}${p.retardo ? ' · retardo' : ''}</span>` : `<span class="badge gris">${p.justificado ? 'Justificado' : 'Sin registro'}</span>`}
         ${p.racha >= 2 ? `<span title="Días seguidos a tiempo" style="font-size:13px;white-space:nowrap;">${medallaDe(p.racha) ? medallaDe(p.racha).icono : '🔥'}${p.racha}</span>` : ''}
         ${p.con_foto ? `<span class="link" style="font-size:13px;" onclick="verFotoEntrada(${p.registro_id}, '${esc(p.nombre)}', '${esc(p.hora)}')">Ver foto</span>` : ''}
         <span class="link" style="font-size:13px;" title="Darle una contraseña nueva" onclick="robNuevaPassword(${p.usuario_id}, '${esc(p.nombre)}')">🔑</span>
@@ -785,10 +787,11 @@ function seccionEntradasHoy(a){
       ontoggle="try{ localStorage.setItem('sc_entradas_abiertas', this.open ? '1' : '0'); }catch(e){}">
     <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <b style="font-size:17px;">🕘 Entradas de hoy <span class="subtle" style="font-weight:400;font-size:14px;">(toca para abrir o cerrar)</span></b>
-      <span class="subtle">Entrada ${esc(a.hora_entrada)}${a.tolerancia ? ` (tolerancia ${esc(a.tolerancia)})` : ''} · ${a.resumen.a_tiempo} a tiempo · ${a.resumen.retardos ? `<b style="color:#b91c1c;">${a.resumen.retardos} retardo(s)</b>` : '0 retardos'} · ${a.resumen.sin_registro} sin registro</span>
+      <span class="subtle">Entrada ${esc(a.hora_entrada)}${a.tolerancia ? ` (tolerancia ${esc(a.tolerancia)})` : ''} · ${a.resumen.a_tiempo} a tiempo · ${a.resumen.retardos ? `<b style="color:#b91c1c;">${a.resumen.retardos} retardo(s)</b>` : '0 retardos'} · ${a.festivo ? `🎉 Hoy es festivo (${esc(a.festivo)})` : a.resumen.sin_registro + ' sin registro'}</span>
     </summary>
     <div style="margin-top:6px;">${a.personas.map(fila).join('')}
     ${conteoAsistenciaHtml(a.conteo)}
+    ${currentUser && currentUser.rol === 'admin' ? `<button class="btn small" style="margin-top:10px;" onclick="abrirJustificar()">📝 Justificar falta o retardo</button>` : ''}
     <div style="text-align:right;margin-top:8px;"><button class="btn ghost small" onclick="marcarUbicacionTaller()">Volver a marcar ubicación del taller</button></div></div>
   </details>`;
 }
@@ -799,15 +802,50 @@ function conteoAsistenciaHtml(c){
   const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
   const nombreMes = m => `${MESES[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
   if(!c.iniciado) return `<p class="subtle" style="margin:12px 0 0;padding-top:10px;border-top:1px solid var(--border);">📊 El conteo de faltas y retardos empieza el 1 de enero de 2027 (${c.retardos_por_falta} retardos = 1 falta).</p>`;
-  const fila = p => `<tr><td style="padding:5px 4px;">${esc(p.nombre)}</td>
+  const fila = p => `<tr style="cursor:pointer;" onclick="verAsistenciaDe(${p.usuario_id})"><td class="link" style="padding:5px 4px;">${esc(p.nombre)}</td>
       <td style="text-align:center;" title="${esc(p.fechas_faltas.join(', '))}">${p.faltas}</td>
       <td style="text-align:center;" title="${esc(p.detalle_retardos.map(r => r.fecha.slice(8) + ' ' + r.hora).join(', '))}">${p.retardos}</td>
       <td style="text-align:center;font-weight:700;${p.total_faltas ? 'color:#b91c1c;' : ''}">${p.total_faltas}</td></tr>`;
   return `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
-    <b>📊 Faltas y retardos de ${esc(nombreMes(c.mes))}</b> <span class="subtle" style="font-size:13px;">${c.dias_laborales} día(s) laborales · ${c.retardos_por_falta} retardos = 1 falta</span>
+    <b>📊 Faltas y retardos de ${esc(nombreMes(c.mes))}</b> <span class="subtle" style="font-size:13px;">${c.dias_laborales} día(s) laborales · ${c.retardos_por_falta} retardos = 1 falta. Toca un nombre para ver los días.</span>
     <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:6px;">
       <thead><tr class="subtle" style="font-size:13px;"><th style="text-align:left;">Persona</th><th>Faltas</th><th>Retardos</th><th>Total faltas</th></tr></thead>
       <tbody>${c.personas.map(fila).join('')}</tbody></table></div></div>`;
+}
+// 28-dic-2026: "botón para justificar faltas". Roberto justifica un día o varios; ya no cuentan (server/asistencia.js).
+const fechaDMA = f => String(f).slice(0, 10).split('-').reverse().join('/');
+function verAsistenciaDe(id){
+  const p = ASIS && ASIS.conteo && ASIS.conteo.personas.find(x => x.usuario_id === id); if(!p) return;
+  const puede = currentUser && currentUser.rol === 'admin';
+  const boton = f => puede ? `<button class="btn small secondary" onclick="abrirJustificar(${id}, '${f}')">Justificar</button>` : '';
+  const renglon = (texto, der) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);"><span>${texto}</span>${der}</div>`;
+  const filas = [...p.fechas_faltas.map(f => renglon(`<span class="badge rojo">Falta</span> ${fechaDMA(f)}`, boton(f))),
+    ...p.detalle_retardos.map(r => renglon(`<span class="badge ambar">Retardo</span> ${fechaDMA(r.fecha)} · ${esc(r.hora)}`, boton(r.fecha))),
+    ...p.justificadas.map(j => renglon(`<span class="badge verde">Justificado</span> ${fechaDMA(j.fecha)} · ${esc(j.motivo)}`, puede ? `<span class="link" style="font-size:13px;" onclick="quitarJustificacion(${j.id})">Quitar</span>` : ''))];
+  showModal(`<h3 style="margin-top:0;">${esc(p.nombre)}</h3>${filas.join('') || '<p class="subtle">Sin faltas ni retardos este mes. 👏</p>'}
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cerrar</button></div>`);
+}
+function abrirJustificar(id, fecha){
+  const personas = ((ASIS && ASIS.personas) || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
+  showModal(`<h3 style="margin-top:0;">📝 Justificar falta o retardo</h3>
+    <p class="subtle" style="margin:0 0 8px;">Los días justificados no cuentan. También sirve por adelantado (permiso o vacaciones).</p>
+    <div class="field"><label>Persona</label><select id="ju_persona"><option value="">Elige…</option>${personas.map(p => `<option value="${p.usuario_id}" ${p.usuario_id === id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></div>
+    <div class="field"><label>Día</label><input id="ju_fecha" type="date" value="${fecha || hoyLocalISO()}"></div>
+    <div class="field"><label>Hasta (solo si son varios días)</label><input id="ju_hasta" type="date"></div>
+    <div class="field"><label>Motivo</label><input id="ju_motivo" maxlength="200" placeholder="Permiso, cita médica, vacaciones…"></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="guardarJustificar()">Justificar</button></div>`);
+}
+async function guardarJustificar(){
+  const v = k => (document.getElementById('ju_' + k) || {}).value || '';
+  if(!v('persona')) return toast('Elige a la persona.', 'error');
+  try{
+    const r = await api('POST', '/api/asistencia/justificar', { usuario_id: v('persona'), fecha: v('fecha'), hasta: v('hasta'), motivo: v('motivo') });
+    closeModal(); toast(`Listo: ${r.nombre}, ${r.dias.length} día${r.dias.length === 1 ? '' : 's'} justificado${r.dias.length === 1 ? '' : 's'}.`, 'success'); render();
+  }catch(e){}
+}
+async function quitarJustificacion(id){
+  if(!confirm('¿Quitar la justificación? El día vuelve a contar.')) return;
+  try{ await api('DELETE', '/api/asistencia/justificar/' + id); closeModal(); toast('Justificación quitada.', 'success'); render(); }catch(e){}
 }
 // Si alguien olvida su contraseña, Roberto le genera una nueva desde "Entradas de hoy" (🔑).
 function robNuevaPassword(id, nombre){
@@ -1692,7 +1730,7 @@ async function aleGuardarCita(id, tareaId){
   if(!fecha){ toast('Elige la fecha de la cita.', 'error'); return; }
   try{
     await api('PATCH', '/api/siniestros/' + id, { cita_fecha: fecha });
-    if(tareaId) await api('PATCH', '/api/tareas/' + tareaId, { estado:'completada' });
+    if(tareaId) await api('PATCH', '/api/tareas/' + tareaId, { estado:'completada', comentario:'Cita agendada para el ' + fechaDMA(fecha) });
     toast('Cita guardada. Beto la verá como reingreso por llegar.', 'success');
     closeModal(); render();
   }catch(e){}
@@ -2175,7 +2213,7 @@ function filaPendiente(t, conNombre){
       ${fecha ? `<span class="badge ${t.vencida ? 'rojo' : 'azul'}">${t.vencida ? 'Venció' : 'Para'} el ${fecha}</span>` : ''}
       ${t.clase === 'seguimiento' ? `<span class="badge gris" title="Se cierra solo cuando la aseguradora autoriza">🔄 Se cierra solo</span>` : ''}
       <span style="margin-left:auto;display:flex;gap:6px;">
-        ${t.clase === 'seguimiento' ? `<button class="btn small" onclick="pendienteActualizar(${t.id})">📝 Actualizar</button>` : ''}
+        <button class="btn small${t.clase === 'seguimiento' ? '' : ' secondary'}" onclick="pendienteActualizar(${t.id})">📝 Actualizar</button>
         ${t.clase !== 'seguimiento' || ['admin','jefe'].includes(currentUser.rol) ? `<button class="btn small" style="background:#16a34a;" onclick="pendienteHecho(${t.id})">✅ Hecho</button>` : ''}
       </span>
     </div></div>`;
@@ -2217,19 +2255,27 @@ function pendienteHecho(id){
     <div class="field"><textarea id="ph_com" rows="3" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Mandé el correo con la carta diagnóstico a las 10:30"></textarea></div>
     <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="pendienteHechoGuardar(${id})">Guardar</button></div>`);
 }
-async function pendienteHechoGuardar(id){
-  try{ await api('POST', `/api/tareas/${id}/hecho`, { comentario: (document.getElementById('ph_com') || {}).value || '' }); closeModal(); toast('Listo, marcado como hecho.', 'success'); render(); }
-  catch(e){}
+async function pendienteHechoGuardar(id, forzar = false){
+  const comentario = (document.getElementById('ph_com') || {}).value || '';
+  try{ await api('POST', `/api/tareas/${id}/hecho`, { comentario, forzar }, { silent: true }); closeModal(); toast('Listo, marcado como hecho.', 'success'); render(); }
+  catch(e){
+    // 28-dic-2026: si pide un dato y sigue vacío no se cierra; Roberto sí puede cerrarlo de todos modos.
+    if(e.data && e.data.falta && e.data.puede_forzar){
+      if(confirm(`Ojo: ${e.data.falta}. ¿Cerrarlo de todos modos?`)) return pendienteHechoGuardar(id, true);
+      return;
+    }
+    toast(e.message || 'No se pudo guardar.', 'error', 7000);
+  }
 }
 function pendienteActualizar(id){
-  showModal(`<h3 style="margin-top:0;">📝 Actualizar seguimiento</h3>
-    <p class="subtle" style="margin:0 0 6px;">Escribe qué te dijo la aseguradora o qué hiciste. Se te vuelve a recordar el siguiente día hábil (o la fecha que pongas) y se cierra solo cuando autoricen.</p>
+  showModal(`<h3 style="margin-top:0;">📝 Actualizar pendiente</h3>
+    <p class="subtle" style="margin:0 0 6px;">Escribe qué te dijeron, qué avanzaste o por qué no se ha podido. Sigue abierto y se te vuelve a recordar el siguiente día hábil (o la fecha que pongas).</p>
     <div class="field"><textarea id="pa_txt" rows="3" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Hablé con el valuador, dice que hoy en la tarde lo autoriza"></textarea></div>
     <div class="field"><label>Volver a revisar el (opcional)</label><input id="pa_fecha" type="date"></div>
     <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="pendienteActualizarGuardar(${id})">Guardar</button></div>`);
 }
 async function pendienteActualizarGuardar(id){
-  try{ await api('POST', `/api/tareas/${id}/actualizar`, { texto: (document.getElementById('pa_txt') || {}).value || '', fecha_limite: (document.getElementById('pa_fecha') || {}).value || '' }); closeModal(); toast('Seguimiento actualizado.', 'success'); render(); }
+  try{ await api('POST', `/api/tareas/${id}/actualizar`, { texto: (document.getElementById('pa_txt') || {}).value || '', fecha_limite: (document.getElementById('pa_fecha') || {}).value || '' }); closeModal(); toast('Pendiente actualizado.', 'success'); render(); }
   catch(e){}
 }
 
@@ -2852,6 +2898,27 @@ async function guardarNoReparar(id){
   const motivo = ((document.getElementById('noRepMotivo') || {}).value || '').trim();
   if(motivo.length < 5) return toast('Escribe por qué no se va a reparar.', 'error');
   try{ await api('POST', `/api/siniestros/${id}/no-reparar`, { motivo }); toast('Listo: la unidad quedó como "No reparar".', 'success'); closeModal(); render(); }catch(e){}
+}
+// 28-dic-2026: archivar siempre con motivo (server/archivar.js). También para las que se archivaron sin él.
+const archivadaSinMotivo = s => !!s.archivado && !s.fecha_entrega_real && !['No reparar','Pérdida total','Archivada','Cerrado','Fusionado'].includes(s.estatus_general);
+async function abrirArchivar(id){
+  const u = await orlUnidad(id);
+  const op = (v, t, a) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 0;cursor:pointer;"><input type="radio" name="arc_tipo" value="${v}" style="width:auto;margin-top:4px;"><span><b>${t}</b><br><span class="subtle" style="font-size:13px;">${a}</span></span></label>`;
+  showModal(`<h3 style="margin-top:0;">📦 ¿Por qué se archiva?</h3>
+    ${orlCajaUnidad(u)}
+    ${op('no_reparar', '🚫 No se repara', 'El cliente decidió no repararla, se fue con otro taller…')}
+    ${op('perdida_total', 'Pérdida total', 'La aseguradora ya la determinó')}
+    ${op('otro', 'Otro motivo', 'Pago de daños, cancelada, no procede…')}
+    <textarea id="arc_motivo" rows="3" maxlength="300" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Explica el motivo"></textarea>
+    <p class="subtle" style="margin:6px 0 0;">Sale de los pendientes de todos y queda en el historial. Se puede regresar a proceso.</p>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="guardarArchivar(${id})">Archivar</button></div>`);
+}
+async function guardarArchivar(id){
+  const tipo = (document.querySelector('input[name="arc_tipo"]:checked') || {}).value;
+  const motivo = ((document.getElementById('arc_motivo') || {}).value || '').trim();
+  if(!tipo) return toast('Elige una de las tres opciones.', 'error');
+  if(motivo.length < 5) return toast('Escribe el motivo.', 'error');
+  try{ await api('POST', `/api/siniestros/${id}/archivar`, { tipo, motivo }); toast('Unidad archivada con su motivo.', 'success'); closeModal(); render(); }catch(e){}
 }
 async function regresarAProceso(id){
   if(!confirm('¿Regresar esta unidad a proceso? Vuelve a aparecer en los pendientes.')) return;
@@ -4515,6 +4582,9 @@ async function viewSiniestro(id){
     ${s.estatus_general==='Cerrado'?`<div class="banner verde">Siniestro cerrado.</div>`:''}
     ${s.estatus_general==='No reparar'?`<div class="banner rojo">🚫 <b>No se repara</b>${s.no_reparar_por ? ' · lo marcó ' + esc(s.no_reparar_por) : ''}${s.no_reparar_en ? ' el ' + esc(fechaCorta(s.no_reparar_en)) : ''}<br>Motivo: ${esc(s.no_reparar_motivo || '')}
       ${puedeCerrar ? ` <button class="btn small secondary no-print" onclick="regresarAProceso(${s.id})">Regresar a proceso</button>` : ''}</div>`:''}
+    ${s.estatus_general==='Archivada'?`<div class="banner ambar">📦 <b>Archivada</b> · Motivo: ${esc(s.archivado_motivo || '')}
+      ${puedeCerrar ? ` <button class="btn small secondary no-print" onclick="regresarAProceso(${s.id})">Regresar a proceso</button>` : ''}</div>`:''}
+    ${archivadaSinMotivo(s)?`<div class="banner ambar">📦 <b>Archivada sin motivo.</b> ${puedeCerrar ? `<button class="btn small no-print" onclick="abrirArchivar(${s.id})">Poner motivo</button> <button class="btn small secondary no-print" onclick="regresarAProceso(${s.id})">Regresar a proceso</button>` : 'Dani o Roberto deben ponerle el motivo.'}</div>`:''}
     ${s.volante_origen && !s.volante_confirmado_en ? `<div class="banner ambar">📄 <b>Alta por volante (${esc(s.volante_origen)})</b> · datos por confirmar${s.volante_vigencia ? ' · volante vigente hasta ' + esc(String(s.volante_vigencia).slice(0,10)) : ''}<br><span style="font-size:13px;">${esc(VOLANTE_EXPLICACION)}</span> <button class="btn small secondary no-print" onclick="volanteConfirmar(${s.id})">Confirmar datos</button></div>` : ''}
     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div>
@@ -4529,8 +4599,9 @@ async function viewSiniestro(id){
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">
         ${puedeEntregar && s.estatus_general!=='Cerrado'?`<button class="btn small secondary" onclick="abrirFormEntrega(${s.id})">${s.fecha_entrega_real?'Editar entrega':'Registrar entrega'}</button>`:''}
-        ${puedeCerrar && s.estatus_general!=='Cerrado' && s.estatus_general!=='No reparar'?`<button class="btn small" onclick="intentarCerrarSiniestro(${s.id})">Cerrar siniestro</button>`:''}
+        ${puedeCerrar && s.estatus_general!=='Cerrado' && s.estatus_general!=='No reparar' && s.estatus_general!=='Archivada'?`<button class="btn small" onclick="intentarCerrarSiniestro(${s.id})">Cerrar siniestro</button>`:''}
         ${puedeNoReparar && !s.archivado && s.estatus_general!=='Cerrado' && !s.fecha_entrega_real?`<button class="btn small ghost no-print" onclick="abrirNoReparar(${s.id})">🚫 No reparar</button>`:''}
+        ${puedeCerrar && !s.archivado && s.estatus_general!=='Cerrado' && !s.fecha_entrega_real?`<button class="btn small ghost no-print" onclick="abrirArchivar(${s.id})">📦 Archivar</button>`:''}
         <button class="btn small secondary" onclick="abrirFormEditarSiniestro(${s.id})">Editar</button>
       </div>
     </div>
@@ -7267,9 +7338,7 @@ async function guardarNuevaTarea(siniestroId){
   closeModal(); render();
 }
 async function marcarTareaCompletada(id){
-  await api('PATCH','/api/tareas/'+id, { estado:'completada' });
-  toast('Tarea marcada como completada.', 'success');
-  render();
+  pendienteHecho(id); // 28-dic-2026: pide qué se hizo y revisa que el dato ya esté, igual que en "Mis pendientes"
 }
 async function abrirFormHito(id){
   const h = await api('GET','/api/hitos/'+id);

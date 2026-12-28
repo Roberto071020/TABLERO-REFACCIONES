@@ -53,6 +53,15 @@ router.get('/equipo/hechos', requireAuth, (req, res)=>{
       AND (COALESCE(t.comentario_cierre,'') != '' OR COALESCE(t.cierre_auto,'') != '')
     ORDER BY t.completado_en DESC`).all());
 });
+// 28-dic-2026: si el pendiente pide un dato del tablero y sigue vacío, no se cierra (ver TA.faltaParaCerrar).
+// Solo Roberto puede cerrarlo de todos modos (forzar), después de ver qué falta.
+function noSePuedeCerrar(t, req){
+  const yo = req.session.user, dueno = ['admin','jefe'].includes(yo.rol) && !yo.supervisa;
+  if(dueno && (req.body || {}).forzar) return null;
+  const falta = TA.faltaParaCerrar(db, t);
+  if(!falta) return null;
+  return { error: `Todavía no se puede marcar como hecho: ${falta}.${dueno ? '' : ' Captúralo primero. Si no se pudo, usa "Actualizar" y explica por qué.'}`, falta, puede_forzar: dueno };
+}
 // "Hecho" desde Mis pendientes: con comentario obligatorio. Los de seguimiento solo los cierra Roberto (o el sistema).
 router.post('/:id/hecho', requireAuth, (req, res)=>{
   const t = db.prepare('SELECT t.*, u.rol AS responsable_rol FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id WHERE t.id = ?').get(req.params.id);
@@ -63,6 +72,7 @@ router.post('/:id/hecho', requireAuth, (req, res)=>{
   const comentario = String((req.body || {}).comentario || '').trim();
   if(comentario.length < 5) return res.status(400).json({ error:'Escribe qué hiciste (lo ve Roberto).' });
   if(TA.claseTarea(t) === 'seguimiento' && !jefe) return res.status(400).json({ error:'Los seguimientos no se cierran a mano: usa "Actualizar". Se cierran solos cuando la aseguradora autoriza.' });
+  const falta = noSePuedeCerrar(t, req); if(falta) return res.status(409).json(falta);
   db.prepare(`UPDATE tareas SET estado='completada', completado_en=?, completado_por=?, comentario_cierre=? WHERE id=?`).run(new Date().toISOString(), yo.id, comentario, t.id);
   registrarAuditoria(db, { entidad_tipo:'tarea', entidad_id:t.id, accion:'hecho', campo:'estado', valor_anterior:t.estado, valor_nuevo:'completada: ' + comentario, usuario:yo });
   res.json({ ok:true });
@@ -106,11 +116,19 @@ router.patch('/:id', requireAuth, (req, res)=>{
   ['descripcion','responsable_id','fecha_limite','estado'].forEach(c=>{ if(req.body[c] !== undefined) nuevo[c] = req.body[c]; });
 
   const completando = anterior.estado !== 'completada' && nuevo.estado === 'completada';
+  // 28-dic-2026: por aquí se podía cerrar sin comentario ni revisión; ahora lleva las mismas reglas que "Hecho".
+  const comentario = String(req.body.comentario || '').trim();
+  if(completando){
+    const conRol = { ...anterior, responsable_rol: (db.prepare('SELECT rol FROM usuarios WHERE id = ?').get(anterior.responsable_id) || {}).rol };
+    const falta = noSePuedeCerrar(conRol, req); if(falta) return res.status(409).json(falta);
+    if(comentario.length < 5 && !['admin','jefe'].includes(req.session.user.rol)) return res.status(400).json({ error:'Escribe qué hiciste (lo ve Roberto).' });
+  }
   const completadoEn = completando ? new Date().toISOString() : anterior.completado_en;
   const completadoPor = completando ? req.session.user.id : anterior.completado_por;
 
   db.prepare(`UPDATE tareas SET descripcion=?,responsable_id=?,fecha_limite=?,estado=?,completado_en=?,completado_por=? WHERE id=?`)
     .run(nuevo.descripcion, nuevo.responsable_id, nuevo.fecha_limite, nuevo.estado, completadoEn, completadoPor, req.params.id);
+  if(completando && comentario) db.prepare('UPDATE tareas SET comentario_cierre=? WHERE id=?').run(comentario, req.params.id);
   registrarAuditoria(db, { entidad_tipo:'tarea', entidad_id: req.params.id, accion:'edicion', campo:'estado',
     valor_anterior: anterior.estado, valor_nuevo: nuevo.estado, usuario: req.session.user });
   res.json(db.prepare('SELECT t.*, u.nombre as responsable_nombre FROM tareas t LEFT JOIN usuarios u ON u.id=t.responsable_id WHERE t.id=?').get(req.params.id));

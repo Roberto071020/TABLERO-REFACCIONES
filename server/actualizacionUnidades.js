@@ -7,6 +7,7 @@
 const { registrarAuditoria, normalizarFechaISO, normalizarAseguradora, calcularRutaAseguradora } = require('./utils');
 
 // Encabezados aceptados (sin acentos, minúsculas, sin espacios extra) -> campo interno.
+const AR = require('./archivar');
 const ENCABEZADOS = {
   'siniestro':'siniestro', 'numero de siniestro':'siniestro', 'no. siniestro':'siniestro', 'no siniestro':'siniestro', 'numero':'siniestro',
   'aseguradora':'aseguradora',
@@ -19,6 +20,7 @@ const ENCABEZADOS = {
   'fecha entrega':'fecha_entrega', 'fecha de entrega':'fecha_entrega', 'fecha promesa':'fecha_entrega', 'fecha promesa de entrega':'fecha_entrega',
   'etapa':'etapa', 'etapa actual':'etapa',
   'archivar':'archivar', 'archivada':'archivar', 'archivado':'archivar',
+  'motivo':'motivo', 'motivo archivar':'motivo', 'motivo de archivo':'motivo', // 28-dic-2026: obligatorio al archivar
   'no autorizadas':'no_autorizadas', 'piezas no autorizadas':'no_autorizadas', 'componentes no autorizados':'no_autorizadas', 'no autorizado':'no_autorizadas', // 11-nov-2026
   'perdida total':'perdida_total', 'pt':'perdida_total', // 11-nov-2026: SI = pérdida total (queda archivada como historial)
   'expediente':'expediente', 'expediente enviado':'expediente', 'expediente completo':'expediente', 'expediente completo enviado':'expediente', // 11-nov-2026 // 11-nov-2026: SI = archivar (p. ej. pérdida total)
@@ -51,7 +53,7 @@ const ETIQUETA_ETAPA = { programado:'Sin iniciar', mecanica:'Mecánica', en_lami
 const ETIQUETA_CAMPO = { aseguradora:'Aseguradora', vehiculo:'Vehículo', placas:'Placas', ubicacion:'Ubicación',
   estado_autorizacion:'Autorización', autorizacion_fecha_respuesta:'Fecha de autorización', autorizador:'Autorizó',
   requiere_refacciones:'Requiere refacciones', piezas_autorizadas_cambio:'Piezas a cambio', aseguradora_ruta_refacciones:'Esquema de surtido',
-  aseguradora_regla_aplicada:'Regla aplicada', archivado:'Archivada', archivado_en:'Archivada el', fecha_entrega_prevista:'Fecha de entrega', estado_produccion:'Etapa',
+  aseguradora_regla_aplicada:'Regla aplicada', archivado:'Archivada', archivado_en:'Archivada el', archivado_motivo:'Motivo', no_reparar_motivo:'Motivo de no reparar', no_reparar_en:'No reparar desde', no_reparar_por:'Lo marcó', fecha_entrega_prevista:'Fecha de entrega', estado_produccion:'Etapa',
   fecha_hora_disponible_revision:'Disponible para revisión', estado_revision_tecnica:'Revisión técnica', excel_capturado:'Capturado en Excel',
   fotos_completas:'Fotos completas', enviado_propietario:'Enviado a Roberto', estado_expediente:'Expediente',
   cita_fecha:'Cita de reingreso', reingreso_recibido_en:'Llegó a su cita', fecha_entrega_real:'Fecha entregada', estado_entrega:'Estado de entrega',
@@ -301,8 +303,23 @@ function analizar(db, texto, { archivarFaltantes = false } = {}){
       r.avisos.push('Pérdida total: queda archivada como historial.');
     } else if(archivarla){
       if(!actual) r.errores.push('No se puede archivar una unidad que no existe en el tablero.');
-      else if(!actual.archivado){ nuevo.archivado = 1; nuevo.archivado_en = new Date().toISOString().replace('T', ' ').slice(0, 19); r.avisos.push('Se archiva.'); }
-    } else if(actual && actual.archivado){ nuevo.archivado = 0; nuevo.archivado_en = null; r.avisos.push('Estaba archivada: se reactiva.'); }
+      // 28-dic-2026: archivar exige MOTIVO (No reparar: …, Pérdida total o el motivo que sea), salvo si ya se entregó.
+      else if(actual.fecha_entrega_real || nuevo.fecha_entrega_real){
+        if(!actual.archivado){ nuevo.archivado = 1; nuevo.archivado_en = new Date().toISOString().replace('T', ' ').slice(0, 19); r.avisos.push('Se archiva (ya se entregó).'); }
+      } else if(!actual.archivado){
+        const motivo = String(f.motivo || '').trim().slice(0, 300);
+        if(motivo.length < 5) r.errores.push('Para archivar escribe el MOTIVO (por ejemplo "No reparar: el cliente decidió no repararla", "Pérdida total" o por qué se cancela).');
+        else {
+          const { campos, ts } = AR.campos(AR.tipoDeTexto(motivo), motivo, 'Roberto');
+          Object.assign(nuevo, campos);
+          nuevo.archivado_en = ts;
+          r.avisos.push(`Se archiva como "${campos.estatus_general}".`);
+        }
+      }
+    } else if(actual && actual.archivado){
+      nuevo.archivado = 0; nuevo.archivado_en = null; r.avisos.push('Estaba archivada: se reactiva.');
+      if(['No reparar', 'Archivada'].includes(actual.estatus_general)) Object.assign(nuevo, { estatus_general:'Abierto', archivado_motivo:null, no_reparar_motivo:null, no_reparar_en:null, no_reparar_por:null });
+    }
     if(r.errores.length){ r.accion = 'error'; return r; }
     // 26-nov-2026. Roberto (Jetta 2016 XYM154B: 8 días en piso sin valuar; "me dice Orlando que no le apareció nunca
     // en su tablero"): la carga del 7-nov le puso etapa "programado" sin estar valuado ni autorizado, y la lista de
@@ -439,7 +456,7 @@ function aplicar(db, texto, usuario, { archivarFaltantes = false } = {}){
       lote = 'L' + Date.now().toString(36).toUpperCase();
       asegurarTablaArchivado(db);
       for(const s of a.archivar){
-        db.prepare(`UPDATE siniestros SET archivado = 1, archivado_en = datetime('now') WHERE id = ?`).run(s.id);
+        db.prepare(`UPDATE siniestros SET archivado = 1, archivado_en = datetime('now'), archivado_motivo = 'No venía en la lista de unidades en proceso' WHERE id = ?`).run(s.id);
         db.prepare(`INSERT INTO archivado_masivo (lote, siniestro_id) VALUES (?, ?)`).run(lote, s.id);
         registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id:s.id, accion:'archivado_por_actualizacion',
           valor_nuevo:`No venía en la lista de unidades en proceso (lote ${lote})`, usuario });
@@ -480,7 +497,7 @@ function revertirArchivado(db, lote, usuario){
   db.exec('BEGIN');
   try{
     for(const f of filas){
-      db.prepare(`UPDATE siniestros SET archivado = 0, archivado_en = NULL WHERE id = ?`).run(f.siniestro_id);
+      db.prepare(`UPDATE siniestros SET archivado = 0, archivado_en = NULL, archivado_motivo = NULL WHERE id = ?`).run(f.siniestro_id);
       db.prepare(`UPDATE archivado_masivo SET revertido_en = datetime('now') WHERE id = ?`).run(f.id);
       registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id:f.siniestro_id, accion:'archivado_revertido', valor_nuevo:`Lote ${lote}`, usuario });
     }

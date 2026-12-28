@@ -66,6 +66,7 @@
       })
       .then(function(d){
         texto = d.texto || '';
+        if(esCorte && d.titulo){ document.title = d.titulo + ' · Servicio Cristian'; document.querySelector('.rd-head h1').textContent = d.titulo; } // 28-dic-2026: el sábado es a la 1
         $('rdFecha').textContent = d.fecha_texto || d.fecha || '';
         $('rdTexto').textContent = texto;
         $('rdTexto').classList.remove('hidden');

@@ -97,8 +97,10 @@ const EVENTOS_INTERNOS = {
 // ----- Horario hábil confirmado por Roberto: L-V 9:00-18:00, Sáb 9:00-14:00, domingo cerrado. -----
 const HORARIO_HABIL = { 1:{ini:9,fin:18}, 2:{ini:9,fin:18}, 3:{ini:9,fin:18}, 4:{ini:9,fin:18}, 5:{ini:9,fin:18}, 6:{ini:9,fin:14}, 0:null };
 
+// 28-dic-2026: en festivo oficial no hay horario hábil (server/diasLaborales.js).
+const horarioHabilDe = d => require('./diasLaborales').festivo(d.format('YYYY-MM-DD')) ? null : HORARIO_HABIL[d.day()];
 function esHorarioHabil(dLocal){
-  const cfg = HORARIO_HABIL[dLocal.day()];
+  const cfg = horarioHabilDe(dLocal);
   if(!cfg) return false;
   const minutos = dLocal.hour()*60 + dLocal.minute();
   return minutos >= cfg.ini*60 && minutos < cfg.fin*60;
@@ -114,7 +116,7 @@ function horarioForzadoEnPruebas(){
 function siguienteMomentoHabil(dLocal){
   let cur = dLocal;
   for(let i=0;i<14;i++){
-    const cfg = HORARIO_HABIL[cur.day()];
+    const cfg = horarioHabilDe(cur);
     if(cfg){
       const inicioDia = cur.hour(cfg.ini).minute(0).second(0).millisecond(0);
       const finDia = cur.hour(cfg.fin).minute(0).second(0).millisecond(0);
@@ -145,7 +147,7 @@ function horasHabilesTranscurridas(desdeUTC, hastaUTC){
   let guard = 0;
   while(cur.isBefore(fin) && guard < 400){
     guard++;
-    const cfg = HORARIO_HABIL[cur.day()];
+    const cfg = horarioHabilDe(cur);
     const medianocheSiguiente = cur.add(1,'day').hour(0).minute(0).second(0).millisecond(0);
     const limite = fin.isBefore(medianocheSiguiente) ? fin : medianocheSiguiente;
     if(cfg){

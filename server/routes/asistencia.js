@@ -13,7 +13,7 @@ router.get('/estado', requireAuth, (req, res) => {
   const { fecha } = A.ahoraMX();
   const taller = A.leerTaller(db);
   // Mientras Roberto no marque la ubicación del taller, nadie queda bloqueado.
-  const requiere = A.requiereRegistro(u) && !!taller;
+  const requiere = A.debeRegistrarHoy(u, fecha) && !!taller; // 28-dic-2026: en festivo no se pide
   const r = db.prepare(`SELECT hora_local, retardo FROM asistencia WHERE usuario_id = ? AND fecha = ?`).get(u.id, fecha);
   res.json({ fecha, requiere, registrado: !!r, hora: r ? r.hora_local : null, retardo: r ? A.esRetardo(r.hora_local) : false, racha: r ? A.racha(db, u.id, fecha) : 0,
     taller_configurado: !!taller, hora_entrada: A.HORA_ENTRADA, tolerancia: A.HORA_TOLERANCIA, remoto: require('../periodoRemoto').entradaRemota(u, fecha) });
@@ -67,6 +67,23 @@ router.get('/conteo', requireAuth, requireRoleDueno('admin', 'jefe'), (req, res)
   const { fecha } = A.ahoraMX();
   const mes = /^\d{4}-\d{2}$/.test(String(req.query.mes || '')) ? String(req.query.mes) : fecha.slice(0, 7);
   res.json(A.conteoMes(db, mes, fecha));
+});
+
+// 28-dic-2026: justificar una falta o un retardo (o varios días). Solo Roberto (ver server/asistencia.js).
+router.post('/justificar', requireAuth, requireRole('admin'), (req, res) => {
+  try{
+    const r = A.justificar(db, req.body || {}, req.session.user);
+    registrarAuditoria(db, { entidad_tipo:'asistencia', entidad_id: r.usuario_id, accion:'justificacion', campo:'fecha',
+      valor_nuevo: `${r.nombre}: ${r.dias[0]}${r.dias.length > 1 ? ' a ' + r.dias[r.dias.length - 1] : ''} — ${r.motivo}`, usuario: req.session.user });
+    res.json(r);
+  }catch(e){ if(!e.status) throw e; res.status(e.status).json({ error: e.message }); }
+});
+router.delete('/justificar/:id', requireAuth, requireRole('admin'), (req, res) => {
+  try{
+    const j = A.quitarJustificacion(db, req.params.id);
+    registrarAuditoria(db, { entidad_tipo:'asistencia', entidad_id: j.usuario_id, accion:'justificacion_quitada', campo:'fecha', valor_anterior: `${j.fecha} — ${j.motivo}`, usuario: req.session.user });
+    res.json({ ok: true });
+  }catch(e){ if(!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 });
 
 router.get('/:id/foto', requireAuth, (req, res) => {

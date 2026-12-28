@@ -171,7 +171,7 @@ function verificarDisponibleParaRevision(db, siniestroId, usuario){
 
 // Plazo de 72 horas hábiles para revisar vehículos que llegan en grúa (sección 4.3 de la propuesta).
 // Mismo criterio de simplificación ya usado en sumarDiasHabiles: cuenta días hábiles completos
-// (lunes a viernes), sin calendario oficial de festivos. 72 horas hábiles = 3 días hábiles de 24h.
+// (lunes a viernes, sin festivos oficiales). 72 horas hábiles = 3 días hábiles de 24h.
 function limiteRevisionGrua(fechaHoraDisponible){
   if(!fechaHoraDisponible) return null;
   const fecha = String(fechaHoraDisponible).slice(0,10);
@@ -196,19 +196,20 @@ function copiaSugeridaPorAseguradora(aseguradora){
 
 const EMAIL_VALIDO_AUTOMATICO = /^[^\s@,;]+@[^\s@]+\.[^\s@]+$/;
 
+const { festivo } = require('./diasLaborales');
 function esDiaHabil(fecha){
   const d = new Date(fecha + 'T00:00:00Z').getUTCDay();
-  return d !== 0 && d !== 6; // 0=domingo, 6=sábado
+  return d !== 0 && d !== 6 && !festivo(fecha); // 0=domingo, 6=sábado
 }
-// Suma N días hábiles (lunes a viernes) a una fecha YYYY-MM-DD. No considera días festivos (no hay calendario
-// oficial de festivos capturado en el sistema); queda documentado como simplificación conocida.
+// Suma N días hábiles (lunes a viernes) a una fecha YYYY-MM-DD. Desde el 28-dic-2026 también se saltan
+// los festivos oficiales (server/diasLaborales.js).
 function sumarDiasHabiles(fechaStr, n){
   let d = new Date(fechaStr + 'T00:00:00Z');
   let agregados = 0;
   while(agregados < n){
     d.setUTCDate(d.getUTCDate() + 1);
     const dia = d.getUTCDay();
-    if(dia !== 0 && dia !== 6) agregados++;
+    if(dia !== 0 && dia !== 6 && !festivo(d.toISOString())) agregados++;
   }
   return d.toISOString().slice(0,10);
 }

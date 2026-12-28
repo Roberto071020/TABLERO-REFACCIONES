@@ -299,14 +299,8 @@ const FUENTES = { orlando: conAgenda(conPatio(pendientesOrlando, P.pushOrlando))
 // ---- Horario laboral (12-nov-2026, Roberto: "nada fuera de días u horarios laborales"; eligió L-V 9-7, Sáb 9-2).
 // Fuera de horario no se manda nada; lo que surja se avisa al abrir (agrupado si son más de 3).
 // Veracruz = America/Mexico_City, UTC-6 todo el año (sin horario de verano desde 2022).
-const HORARIO = { 1:[9,19], 2:[9,19], 3:[9,19], 4:[9,19], 5:[9,19], 6:[9,14] }; // 0 = domingo: cerrado
-function enHorarioLaboral(fecha = new Date()){
-  const mx = new Date(fecha.getTime() - 6 * 3600000);
-  const h = HORARIO[mx.getUTCDay()];
-  if(!h) return false;
-  const hora = mx.getUTCHours() + mx.getUTCMinutes() / 60;
-  return hora >= h[0] && hora < h[1];
-}
+// 28-dic-2026: tampoco en festivos oficiales (horario y festivos en server/diasLaborales.js).
+const enHorarioLaboral = require('./diasLaborales').enHorario;
 
 function disponiblePara(rol){ return configurado() && !!FUENTES[rol]; }
 

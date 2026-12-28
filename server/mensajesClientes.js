@@ -20,7 +20,7 @@ const DIAS_VENCIDO_ROBERTO = 2;
 // Roles que ven la lista y pueden enviar. 'operativo' es Daniela (la supervisora entra además como 'jefe').
 const ROLES_MENSAJES = ['vanessa', 'atencion_cliente', 'operativo', 'admin', 'jefe'];
 
-const HORARIO = { 1:[9,19], 2:[9,19], 3:[9,19], 4:[9,19], 5:[9,19], 6:[9,14] }; // igual que server/push.js
+const { horarioDe } = require('./diasLaborales'); // 28-dic-2026: horario y festivos en un solo lugar
 function hoyMX(ahora = new Date()){ return new Date(ahora.getTime() - 6 * 3600000).toISOString().slice(0, 10); }
 // Horas laborales (Veracruz, UTC-6) entre dos momentos, en pasos de 5 minutos.
 function horasLaborales(desde, hasta = new Date()){
@@ -32,7 +32,7 @@ function horasLaborales(desde, hasta = new Date()){
   if(fin - t > 30 * 86400000) t = fin - 30 * 86400000;
   for(; t < fin; t += 300000){
     const mx = new Date(t - 6 * 3600000);
-    const h = HORARIO[mx.getUTCDay()];
+    const h = horarioDe(mx.toISOString());
     if(!h) continue;
     const hora = mx.getUTCHours() + mx.getUTCMinutes() / 60;
     if(hora >= h[0] && hora < h[1]) min += 5;

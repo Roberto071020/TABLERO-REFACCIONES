@@ -59,7 +59,7 @@ test('cada quien ve solo sus pendientes; Roberto ve los de todos', async () => {
   assert.equal(todos.length, 2);
   assert.equal(todos[0].vencida, 1, 'las vencidas primero');
 
-  assert.equal((await c('PATCH', '/api/tareas/' + mias[0].id, { estado:'completada' })).status, 200);
+  assert.equal((await c('PATCH', '/api/tareas/' + mias[0].id, { estado:'completada', comentario:'Ya se hizo' })).status, 200);
   assert.equal((await c('GET', '/api/tareas/mias')).data.length, 0);
 });
 

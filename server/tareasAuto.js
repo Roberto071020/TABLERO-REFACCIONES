@@ -10,6 +10,8 @@
 //       entrega (Alejandra) -> se registró la entrega;
 //       piezas (Daniela) -> ya no le falta ninguna pieza por recibir y recibió alguna después del pendiente.
 
+const { festivo } = require('./diasLaborales');
+
 function asegurar(db){
   const cols = db.prepare('PRAGMA table_info(tareas)').all().map(c => c.name);
   if(!cols.includes('comentario_cierre')) db.exec('ALTER TABLE tareas ADD COLUMN comentario_cierre TEXT');
@@ -88,6 +90,37 @@ function motivoCierre(db, t){
   return null;
 }
 
+// 28-dic-2026 (Roberto aprobó "que no se pueda cerrar un pendiente sin haberlo hecho"): el teléfono del March 0192253433A y
+// la fecha de entrega y piezas de la HR-V 0191462258A se marcaron "Hecho" y en el tablero seguían vacíos. Cuando el
+// pendiente pide un DATO del tablero, se revisa que ya esté. Regresa qué falta o null.
+// Si de verdad no se pudo, se usa "Actualizar" (el pendiente sigue abierto con la explicación).
+const sinAcentos = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const PIDE = '(?:captur|falta|consigu|consegu|pide|pedir|registr|agreg|anot|complet|poner|ponle|pon |toma)';
+const pideDato = (d, dato) => new RegExp(PIDE + '[^.;]{0,60}\\b(?:' + dato + ')\\b').test(d);
+function faltaParaCerrar(db, t, hoy = new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10)){
+  const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(t.siniestro_id);
+  if(!s || s.archivado || s.fecha_entrega_real && claseTarea(t) !== 'entrega') return null;
+  const d = sinAcentos(t.descripcion), clase = claseTarea(t), vacio = v => !String(v == null ? '' : v).trim();
+  if(pideDato(d, 'telefono|celular') && String(s.cliente_telefono || '').replace(/\D/g, '').length < 10) return 'el teléfono del cliente sigue vacío en el tablero';
+  if(pideDato(d, 'correo del cliente|correo electronico|su correo') && !/@/.test(String(s.cliente_correo || ''))) return 'el correo del cliente sigue vacío en el tablero';
+  if(pideDato(d, 'placas') && !/desmont|resguard|retir/.test(d) && vacio(s.placas)) return 'las placas siguen vacías en el tablero';
+  if(pideDato(d, 'vin|numero de serie') && vacio(s.vin)) return 'el VIN sigue vacío en el tablero';
+  if((clase === 'fecha' || /(captur|registr|asign|ponle|ponla|poner|pon )[^.;]{0,40}fecha de entrega/.test(d)) && !/^tr/i.test(String(s.ubicacion || ''))){
+    const f = String(s.fecha_entrega_prevista || '').slice(0, 10);
+    if(!f) return 'la unidad sigue sin fecha de entrega en el tablero';
+    if(f < hoy) return `la fecha de entrega del tablero (${f.split('-').reverse().join('/')}) ya venció: falta la nueva`;
+  }
+  if(clase === 'entrega' && /registr/.test(d) && !s.fecha_entrega_real) return 'la entrega sigue sin registrarse en el tablero';
+  if(/(carg|captur|sub)\w*[^.;]{0,40}pedido/.test(d) && !db.prepare('SELECT 1 FROM pedidos WHERE siniestro_id = ?').get(s.id)) return 'la unidad sigue sin pedido cargado en el tablero';
+  if(clase === 'piezas' && /(marc|registr|confirm|recibe|recibir|recibel|recibid)/.test(d) && /recib/.test(d)){
+    const r = db.prepare(`SELECT SUM(CASE WHEN pz.estatus NOT IN (${PIEZA_LISTA.map(() => '?').join(',')}) THEN 1 ELSE 0 END) faltan,
+        SUM(CASE WHEN pz.estatus = 'Recibida físicamente' AND substr(COALESCE(pz.fecha_recepcion,''),1,10) >= ? THEN 1 ELSE 0 END) nuevas
+      FROM piezas pz JOIN pedidos p ON p.id = pz.pedido_id WHERE p.siniestro_id = ?`).get(...PIEZA_LISTA, String(t.creado_en || '').slice(0, 10), s.id);
+    if(r && r.faltan > 0 && !r.nuevas) return `en el tablero no se ha recibido ninguna pieza nueva (faltan ${r.faltan})`;
+  }
+  return null;
+}
+
 // Revisa los pendientes abiertos y cierra solos los que ya se cumplieron. Regresa cuántos cerró.
 function revisarCierres(db){
   asegurar(db);
@@ -106,11 +139,11 @@ function revisarCierres(db){
   return n;
 }
 
-// Siguiente día hábil (lun-vie) en hora de México, en AAAA-MM-DD.
+// Siguiente día hábil (lun-vie, sin festivos oficiales desde el 28-dic-2026) en hora de México, en AAAA-MM-DD.
 function siguienteDiaHabil(desde = new Date()){
   const d = new Date(new Intl.DateTimeFormat('en-CA', { timeZone:'America/Mexico_City', year:'numeric', month:'2-digit', day:'2-digit' }).format(desde) + 'T12:00:00Z');
-  do{ d.setUTCDate(d.getUTCDate() + 1); }while([0, 6].includes(d.getUTCDay()));
+  do{ d.setUTCDate(d.getUTCDate() + 1); }while([0, 6].includes(d.getUTCDay()) || festivo(d.toISOString()));
   return d.toISOString().slice(0, 10);
 }
 
-module.exports = { asegurar, claseTarea, motivoCierre, revisarCierres, siguienteDiaHabil };
+module.exports = { asegurar, claseTarea, motivoCierre, faltaParaCerrar, revisarCierres, siguienteDiaHabil };

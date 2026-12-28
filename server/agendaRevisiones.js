@@ -51,9 +51,10 @@ function asegurar(db){
 
 // Día de la semana de una fecha AAAA-MM-DD (0 = domingo).
 const diaSemana = f => new Date(f + 'T12:00:00Z').getUTCDay();
+const { festivo } = require('./diasLaborales');
 function horasDelDia(fecha){
   const d = diaSemana(fecha);
-  if(d === 0) return [];
+  if(d === 0 || festivo(fecha)) return []; // 28-dic-2026: tampoco en festivo oficial
   return d === 6 ? HORAS.sabado : HORAS.semana;
 }
 const sumar30 = h => { const [a, b] = h.split(':').map(Number); const m = a * 60 + b + 30; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -89,7 +90,7 @@ function validarHorario(db, fecha, hora, duracion, excepto, ahora = new Date(), 
   const err = m => Object.assign(new Error(m), { status:400 });
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) throw err('Elige el día.');
   const horas = horasDelDia(fecha);
-  if(!horas.length) throw err('El domingo no se agendan revisiones.');
+  if(!horas.length) throw err(festivo(fecha) ? `Ese día es festivo oficial (${festivo(fecha)}): no se agendan revisiones.` : 'El domingo no se agendan revisiones.');
   if(fueraDeHorario && !/^([01]\d|2[0-3]):(00|30)$/.test(String(hora || ''))) throw err('Escribe la hora en punto o y media (por ejemplo 09:00).');
   if(!fueraDeHorario && !horas.includes(hora)) throw err('Ese horario no está disponible para revisiones.');
   const hoy = hoyMx(ahora);
@@ -183,7 +184,8 @@ function vista(db, desde, dias = 7, ahora = new Date()){
   for(let i = 0; fechas.length < Math.min(Math.max(Number(dias) || 7, 1), 14) && i < 21; i++){
     const f = new Date(d0 + 'T12:00:00Z'); f.setUTCDate(f.getUTCDate() + i);
     const s = f.toISOString().slice(0, 10);
-    if(horasDelDia(s).length) fechas.push(s);
+    // Un festivo solo se muestra si ya tenía citas (para poder moverlas).
+    if(horasDelDia(s).length || (festivo(s) && ocupados(db, s).size)) fechas.push(s);
   }
   const citas = fechas.length ? citasDe(db, fechas[0], fechas[fechas.length - 1]) : [];
   const hoy = hoyMx(ahora), ahoraH = horaMx(ahora);

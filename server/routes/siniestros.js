@@ -749,16 +749,25 @@ router.post('/:id/no-reparar', requireAuth, (req, res)=>{
   if(!AR.ROLES_NO_REPARAR.includes(req.session.user.rol)) return res.status(403).json({ error:'No tienes permiso para esta acción.' });
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
-  if(s.estatus_general === 'Cerrado' || s.archivado) return res.status(400).json({ error:'Esta unidad ya no está en proceso.' });
+  // 28-dic-2026: sí se puede si está archivada sin motivo (caso Tiida).
+  if(s.estatus_general === 'Cerrado' || (s.archivado && !require('../archivar').sinMotivo(s))) return res.status(400).json({ error:'Esta unidad ya no está en proceso.' });
   if(s.fecha_entrega_real) return res.status(400).json({ error:'Esta unidad ya se entregó.' });
   const motivo = String((req.body && req.body.motivo) || '').trim().slice(0, 300);
   if(motivo.length < 5) return res.status(400).json({ error:'Escribe por qué no se va a reparar.' });
+  if(s.archivado) return res.json(require('../archivar').archivar(db, s.id, { tipo:'no_reparar', motivo }, req.session.user));
   const quien = String(req.session.user.nombre || '').split(' ')[0];
   db.prepare(`UPDATE siniestros SET estatus_general='No reparar', archivado=1, archivado_en=datetime('now'), no_reparar_motivo=?,
     no_reparar_en=datetime('now'), no_reparar_por=?, actualizado_en=datetime('now') WHERE id=?`).run(motivo, quien, s.id);
   registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id: s.id, accion:'no_reparar', campo:'estatus_general',
     valor_anterior: s.estatus_general, valor_nuevo: 'No reparar — ' + motivo, usuario:req.session.user });
   res.json(db.prepare('SELECT * FROM siniestros WHERE id = ?').get(s.id));
+});
+
+// 28-dic-2026: archivar siempre con motivo, y ponérselo a las que se archivaron sin él (ver server/archivar.js).
+try{ require('../archivar').asegurar(db); }catch(e){ console.error('[archivar] asegurar', e && e.message); }
+router.post('/:id/archivar', requireAuth, requireRole('operativo','jefe','admin'), (req, res)=>{
+  try{ res.json(require('../archivar').archivar(db, Number(req.params.id), req.body || {}, req.session.user)); }
+  catch(e){ if(!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 });
 
 // 28-nov-2026: PT evidente desde la revisión (ver server/ptEvidente.js).
@@ -777,9 +786,9 @@ router.post('/:id/fusionar-en/:destino', requireAuth, requireRoleDueno('admin','
 router.patch('/:id/desarchivar', requireAuth, requireRole('operativo','jefe','admin'), (req, res)=>{
   const s = db.prepare('SELECT * FROM siniestros WHERE id = ?').get(req.params.id);
   if(!s) return res.status(404).json({ error:'Siniestro no encontrado.' });
-  db.prepare("UPDATE siniestros SET archivado=0, archivado_en=NULL, no_auto_archivar=1 WHERE id=?").run(s.id);
+  db.prepare("UPDATE siniestros SET archivado=0, archivado_en=NULL, archivado_motivo=NULL, no_auto_archivar=1 WHERE id=?").run(s.id);
   // 27-nov-2026: si estaba como "No reparar" (al final sí entra), regresa a proceso. El motivo queda en la auditoría.
-  if(s.estatus_general === 'No reparar'){
+  if(['No reparar', 'Archivada'].includes(s.estatus_general)){
     db.prepare("UPDATE siniestros SET estatus_general='Abierto', no_reparar_motivo=NULL, no_reparar_en=NULL, no_reparar_por=NULL WHERE id=?").run(s.id);
   }
   registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id: s.id, accion:'desarchivado_manual', usuario:req.session.user });

@@ -126,7 +126,7 @@ test('ALE-5: 90% de piezas -> Agendar reingreso; con cita y tarea completada des
   let t = de(await inicio(), id)[0];
   assert.equal(t.tipo, 'reingreso'); assert.equal(t.tarea_id, tarea);
   const pc = await req('PATCH', '/api/siniestros/' + id, { cita_fecha: dia(3) }); assert.equal(pc.status, 200, JSON.stringify(pc.data));
-  assert.equal((await req('PATCH', '/api/tareas/' + tarea, { estado:'completada' })).status, 200);
+  assert.equal((await req('PATCH', '/api/tareas/' + tarea, { estado:'completada', comentario:'Ya se hizo' })).status, 200);
   t = de(await inicio(), id)[0];
   assert.ok(!t || t.tipo !== 'reingreso');
 });

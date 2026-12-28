@@ -495,7 +495,7 @@ test('FASE2-3: Alejandra puede crear una tarea suelta (no solo automáticas) y m
   assert.equal(t.data.origen, 'manual');
   assert.equal(t.data.estado, 'pendiente');
 
-  const completar = await req('PATCH', '/api/tareas/' + t.data.id, { estado: 'completada' });
+  const completar = await req('PATCH', '/api/tareas/' + t.data.id, { estado:'completada', comentario:'Ya se hizo' });
   assert.equal(completar.status, 200);
   assert.equal(completar.data.estado, 'completada');
   assert.ok(completar.data.completado_en, 'debe registrar cuándo se completó');
