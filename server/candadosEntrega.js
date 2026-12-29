@@ -7,7 +7,8 @@
 //   2) la fecha de entrega es anterior al día en que se liberó calidad (no se puede registrar "hacia atrás").
 // (Se propuso también que calidad y entrega fueran de personas distintas; Roberto, 16-dic-2026: "algunas veces quien hace
 // la revisión de calidad y entrega sí es la misma persona" -> se quitó.)
-// Roberto (admin) no tiene candado: él decide.
+//   3) (29-dic-2026) lleva deducible y no está confirmado el pago (server/deducibleEntrega.js): este aplica a todos.
+// Roberto (admin) no tiene los otros candados: él decide.
 const FOTOS_TERMINADO_MINIMAS = 4;
 
 function fotosTerminado(db, siniestroId){
@@ -24,10 +25,12 @@ const diaMX = utc => utc ? new Date(Date.parse(String(utc).replace(' ', 'T') + (
 
 // Regresa la lista de lo que falta (vacía = se puede entregar).
 function faltantes(db, s, usuario, fechaEntrega){
-  if(!usuario || usuario.rol === 'admin') return [];
+  const DE = require('./deducibleEntrega');
+  const deducible = DE.falta(s) ? [{ codigo:'DEDUCIBLE', texto: DE.TEXTO }] : [];
+  if(!usuario || usuario.rol === 'admin') return deducible;
   // Las pruebas viejas de entrega (otras reglas) los apagan con CANDADOS_ENTREGA=0; en el servidor siempre están prendidos.
   if(process.env.TEST_DB_PATH && process.env.CANDADOS_ENTREGA === '0') return [];
-  const f = [];
+  const f = [...deducible];
   const fotos = fotosTerminado(db, s.id);
   if(fotos < FOTOS_TERMINADO_MINIMAS) f.push({ codigo:'FOTOS_TERMINADO', fotos,
     texto:`Faltan fotos de la unidad terminada y limpia: llevas ${fotos} de ${FOTOS_TERMINADO_MINIMAS} (frente, atrás, un lado y el interior). Revisa que no tenga etiquetas, manchas ni basura.` });

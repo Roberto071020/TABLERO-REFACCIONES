@@ -1640,6 +1640,7 @@ function aleTarjetaHtml(t, i){
     ${sub ? `<div class="subtle" style="margin:2px 0 6px;">${sub}</div>` : ''}
     ${t.volante && t.tipo !== 'volante' ? `<div style="margin-bottom:6px;"><span class="badge azul" title="${esc(VOLANTE_EXPLICACION)}">📄 Alta por volante · datos por confirmar</span></div>` : ''}
     <div style="margin-bottom:10px;"><span class="badge ${t.color || 'gris'}" style="white-space:normal;">${esc(t.motivo || '')}</span></div>
+    ${t.falta_deducible ? `<div style="margin-bottom:10px;"><span class="badge ambar" style="white-space:normal;">💰 Lleva deducible: que lo pague antes de la entrega</span> <button class="btn small secondary" onclick="deducibleConfirmar(${t.id})">Ya pagó</button></div>` : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${boton} ${extra}</div>
   </div>`;
 }
@@ -1913,7 +1914,9 @@ async function aleEntregar(id){
     const s = await api('GET', '/api/siniestros/' + id);
     // 16-dic-2026: antes de llenar la entrega, ver si falta algo (fotos de la unidad limpia, calidad por otra persona).
     const pe = await api('GET', `/api/siniestros/${id}/puede-entregar`, null, { silent: true }).catch(() => null);
-    if(pe && !pe.puede){
+    // 29-dic-2026: el deducible se contesta dentro del mismo paso a paso, no detiene aquí.
+    if(pe) pe.faltan = pe.faltan.filter(f => f.codigo !== 'DEDUCIBLE');
+    if(pe && pe.faltan.length){
       showModal(`<h3>Todavía no se puede entregar</h3><p class="subtle" style="margin-top:0;">${esc(s.vehiculo || '')} · ${esc(s.placas || '')}</p>
         ${pe.faltan.map(f => `<div class="section" style="margin:6px 0;padding:10px;border-left:4px solid #dc2626;">${esc(f.texto)}</div>`).join('')}
         <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Entendido</button>
@@ -1922,7 +1925,8 @@ async function aleEntregar(id){
     }
     // 30-nov-2026: avisos del taller que el cliente todavía no contesta (batería, llantas...).
     const hz = await api('GET', '/api/hallazgos-cliente?siniestro_id=' + id, null, { silent: true }).catch(() => ({ avisos: [] }));
-    ALE_ENT = { id, s, riesgo: (pe && pe.riesgo_encuesta) || [], hallazgos: hz.avisos || [], d: { receptor: s.cliente_nombre || '', ine: '', deducible: s.deducible_aplica ? '' : 'no_aplica', km: '', gasolina: '', llaves: '', finiquito: '', encuesta: '', correo: s.cliente_correo || '', motivo: '', pendiente: '', vale: '' } };
+    ALE_ENT = { id, s, riesgo: (pe && pe.riesgo_encuesta) || [], hallazgos: hz.avisos || [], d: { fecha: hoyLocalISO(), receptor: s.cliente_nombre || '', ine: '',
+      deducible: Number(s.deducible_aplica) === 0 && s.deducible_aplica != null ? 'no_aplica' : s.deducible_pagado_confirmado_en ? 'ya' : s.deducible_excepcion_motivo ? 'excepcion' : '', km: '', gasolina: '', llaves: '', finiquito: '', encuesta: '', correo: s.cliente_correo || '', motivo: '', pendiente: '', vale: '' } };
     aleEntregarPaso();
   }catch(e){}
 }
@@ -1931,20 +1935,25 @@ function aleEntregarPaso(){
   const opc = (campo, valor, texto) => `<button type="button" class="btn ${d[campo] === valor ? '' : 'secondary'}" onclick="aleEntSet('${campo}','${valor}')">${texto}</button>`;
   const fila = (n, titulo, cuerpo) => `<div class="field"><label><b>${n}.</b> ${titulo}</label>${cuerpo}</div>`;
   const esGnp = String(s.aseguradora || '').toUpperCase() === 'GNP';
+  const preguntaDed = d.deducible !== 'no_aplica'; // 29-dic-2026: también si nadie definió si lleva
   showModal(`
     <h3>Entregar unidad</h3>
     <p class="subtle" style="margin-top:0;">${esc(s.vehiculo || '')} · ${esc(s.placas || '')} · ${esc(s.aseguradora || '')}</p>
     ${(ALE_ENT.hallazgos || []).length ? `<div class="section" style="margin:0 0 10px;padding:10px;border-left:4px solid #f59e0b;">⚠ <b>Antes de entregar, coméntale al cliente:</b>${ALE_ENT.hallazgos.map(h => `<div>🔧 ${esc(h.descripcion)}</div>`).join('')}<div class="subtle">Todavía no está anotada su respuesta. Anótala en "Avisos del taller para el cliente".</div></div>` : ''}
     <p>Revisa cada punto con el cliente, en este orden:</p>
+    <div class="field"><label>Fecha en que se entregó</label><input id="ale_ent_fecha" type="date" max="${hoyLocalISO()}" value="${esc(d.fecha)}"></div>
     ${fila(1, '¿Quién recibe la unidad?', `<input id="ale_ent_receptor" value="${esc(d.receptor)}">`)}
     ${fila(2, '¿Mostró su INE?', `<div style="display:flex;gap:6px;">${opc('ine','si','Sí')} ${opc('ine','no','No')}</div>`)}
-    ${s.deducible_aplica ? fila(3, 'Deducible: ¿ya lo pagó? (pide el comprobante)', `<div style="display:flex;gap:6px;">${opc('deducible','pagado','Sí, ya pagó')} ${opc('deducible','pendiente','No ha pagado')}</div>`) : ''}
-    ${fila(s.deducible_aplica ? 4 : 3, 'Kilometraje al entregar', `<input id="ale_ent_km" inputmode="numeric" value="${esc(d.km)}">`)}
-    ${fila(s.deducible_aplica ? 5 : 4, 'Gasolina al entregar', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${ALE_GASOLINA.map(g => opc('gasolina', g, g)).join(' ')}</div>`)}
-    ${fila(s.deducible_aplica ? 6 : 5, '¿Se le entregaron las llaves?', `<div style="display:flex;gap:6px;">${opc('llaves','1','Sí')} ${opc('llaves','0','No')}</div>`)}
-    ${fila(s.deducible_aplica ? 7 : 6, '¿Firmó el finiquito?', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${opc('finiquito','firmado','Sí, firmó')} ${opc('finiquito','inconformidad_abierta','No, tiene una inconformidad')}</div>`)}
+    ${preguntaDed ? fila(3, 'Deducible: ¿ya lo pagó? (pide el comprobante)', d.deducible === 'ya' ? `<span class="badge verde">Pagado</span> confirmado el ${esc(fechaDMA(s.deducible_pagado_confirmado_en))}`
+      : d.deducible === 'excepcion' ? `<span class="badge ambar">Roberto autorizó entregar sin pago</span> ${esc(s.deducible_excepcion_motivo)}`
+      : `<div style="display:flex;gap:6px;flex-wrap:wrap;">${opc('deducible','pagado','Sí, ya pagó')} ${opc('deducible','pendiente','No ha pagado')}${s.deducible_aplica == null ? ' ' + opc('deducible','no_lleva','No lleva deducible') : ''}</div>
+        ${d.deducible === 'pendiente' ? `<div class="section" style="margin:8px 0 0;padding:10px;border-left:4px solid #dc2626;">No se entrega hasta que lo pague.${currentUser.rol === 'admin' ? ` <button class="btn small secondary" onclick="deducibleExcepcion(${s.id})">Autorizar sin pago</button>` : ' Solo Roberto puede autorizarlo.'}</div>` : ''}`) : ''}
+    ${fila(preguntaDed ? 4 : 3, 'Kilometraje al entregar', `<input id="ale_ent_km" inputmode="numeric" value="${esc(d.km)}">`)}
+    ${fila(preguntaDed ? 5 : 4, 'Gasolina al entregar', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${ALE_GASOLINA.map(g => opc('gasolina', g, g)).join(' ')}</div>`)}
+    ${fila(preguntaDed ? 6 : 5, '¿Se le entregaron las llaves?', `<div style="display:flex;gap:6px;">${opc('llaves','1','Sí')} ${opc('llaves','0','No')}</div>`)}
+    ${fila(preguntaDed ? 7 : 6, '¿Firmó el finiquito?', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${opc('finiquito','firmado','Sí, firmó')} ${opc('finiquito','inconformidad_abierta','No, tiene una inconformidad')}</div>`)}
     ${esGnp && (ALE_ENT.riesgo || []).length ? `<div class="section" style="margin:0 0 10px;padding:10px;border-left:4px solid #dc2626;">⚠️ <b>Cuidado con la encuesta:</b> este cliente ${esc(ALE_ENT.riesgo.join(', '))}. Pregúntale directamente si se va contento; si algo no le gustó, marca "No" y no le menciones la encuesta.</div>` : '' /* 16-dic-2026 */}
-    ${esGnp ? fila(s.deducible_aplica ? 8 : 7, '¿Se va conforme con la reparación y la atención?', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${opc('encuesta','enviada','Sí, conforme')} ${opc('encuesta','no_solicitar','No, algo no le gustó')}</div>
+    ${esGnp ? fila(preguntaDed ? 8 : 7, '¿Se va conforme con la reparación y la atención?', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${opc('encuesta','enviada','Sí, conforme')} ${opc('encuesta','no_solicitar','No, algo no le gustó')}</div>
       ${d.encuesta === 'enviada' ? `<div class="subtle" style="margin:8px 0 4px;">Confirma su correo: ahí le llega la encuesta de GNP en 1 o 2 días. Pídele que la conteste y que revise también su correo no deseado.</div><input id="ale_ent_correo" type="email" placeholder="correo del cliente" value="${esc(d.correo)}">` : ''}
       ${d.encuesta === 'no_solicitar' ? `<div class="subtle" style="margin:8px 0 4px;"><b>No le menciones la encuesta.</b> Trata de resolverlo antes de que se vaya; a Roberto le aparece en su inicio.</div><textarea id="ale_ent_motivo" placeholder="¿Qué no le gustó?">${esc(d.motivo)}</textarea>` : ''}`) : ''}
     <div class="field" id="ale_ent_obs_wrap" style="display:${d.finiquito === 'inconformidad_abierta' ? 'block' : 'none'}"><label>¿Cuál es la inconformidad?</label><textarea id="ale_ent_obs">${esc(d.obs || '')}</textarea></div>
@@ -1954,6 +1963,7 @@ function aleEntregarPaso(){
 }
 function aleEntGuardarCampos(){
   const g = id => document.getElementById(id);
+  if(g('ale_ent_fecha')) ALE_ENT.d.fecha = g('ale_ent_fecha').value;
   if(g('ale_ent_receptor')) ALE_ENT.d.receptor = g('ale_ent_receptor').value.trim();
   if(g('ale_ent_km')) ALE_ENT.d.km = g('ale_ent_km').value.trim();
   if(g('ale_ent_obs')) ALE_ENT.d.obs = g('ale_ent_obs').value.trim();
@@ -1966,6 +1976,7 @@ async function aleEntregarGuardar(){
   aleEntGuardarCampos();
   const { id, s, d } = ALE_ENT, faltan = [];
   const esGnp = String(s.aseguradora || '').toUpperCase() === 'GNP';
+  if(!d.fecha) faltan.push('fecha de entrega');
   if(!d.receptor) faltan.push('quién recibe');
   if(!d.ine) faltan.push('INE');
   if(!d.deducible) faltan.push('deducible');
@@ -1984,12 +1995,12 @@ async function aleEntregarGuardar(){
   if(d.finiquito === 'inconformidad_abierta' && !d.obs){ toast('Escribe cuál es la inconformidad.', 'error'); return; }
   if(!d.pendiente){ toast('Falta: si queda algo pendiente con vale.', 'error'); return; }
   if(d.pendiente === 'si' && !d.vale){ toast('Escribe qué quedó pendiente.', 'error'); return; }
-  const hoy = hoyLocalISO();
+  const hoy = d.fecha; // 29-dic-2026: puede registrarse al día siguiente con su fecha real
   try{
     await api('PATCH', '/api/siniestros/' + id, {
       entrega_receptor: d.receptor, entrega_identificacion: 'INE', entrega_kilometraje: d.km, entrega_combustible: d.gasolina,
       entrega_llaves_entregadas: Number(d.llaves), estado_entrega: d.finiquito === 'firmado' ? 'entregado' : 'entregado_con_observacion',
-      ...(d.deducible === 'pagado' ? { deducible_pagado_confirmado_en: hoy } : {}),
+      ...(d.deducible === 'pagado' ? { deducible_aplica: 1, deducible_pagado_confirmado_en: hoyLocalISO() } : d.deducible === 'no_lleva' ? { deducible_aplica: 0 } : {}),
       ...(esGnp ? { entrega_encuesta_gnp_solicitada: d.encuesta === 'enviada' ? 1 : 0, encuesta_estado: d.encuesta,
         ...(d.encuesta === 'enviada' ? { cliente_correo: d.correo } : { encuesta_comentarios: 'Inconforme en la entrega: ' + d.motivo }) } : {})
     });
@@ -4585,6 +4596,10 @@ async function viewSiniestro(id){
     ${s.estatus_general==='Archivada'?`<div class="banner ambar">📦 <b>Archivada</b> · Motivo: ${esc(s.archivado_motivo || '')}
       ${puedeCerrar ? ` <button class="btn small secondary no-print" onclick="regresarAProceso(${s.id})">Regresar a proceso</button>` : ''}</div>`:''}
     ${archivadaSinMotivo(s)?`<div class="banner ambar">📦 <b>Archivada sin motivo.</b> ${puedeCerrar ? `<button class="btn small no-print" onclick="abrirArchivar(${s.id})">Poner motivo</button> <button class="btn small secondary no-print" onclick="regresarAProceso(${s.id})">Regresar a proceso</button>` : 'Dani o Roberto deben ponerle el motivo.'}</div>`:''}
+    ${faltaDeducible(s) && !s.archivado && (s.estado_produccion === 'terminado' || s.estado_calidad === 'liberado') ? `<div class="banner rojo">💰 <b>Falta cobrar el deducible.</b> Sin confirmar el pago no se puede registrar la entrega.
+      ${currentUser && ['atencion_cliente','beto','admin','jefe'].includes(currentUser.rol) ? `<button class="btn small no-print" onclick="deducibleConfirmar(${s.id})">Ya pagó</button>` : ''}
+      ${currentUser && currentUser.rol === 'admin' ? `<button class="btn small secondary no-print" onclick="deducibleExcepcion(${s.id})">Autorizar sin pago</button>` : ''}</div>` : ''}
+    ${s.deducible_excepcion_motivo ? `<div class="banner ambar">💰 ${esc(s.deducible_excepcion_por || 'Roberto')} autorizó entregar sin el deducible pagado: ${esc(s.deducible_excepcion_motivo)}</div>` : ''}
     ${s.volante_origen && !s.volante_confirmado_en ? `<div class="banner ambar">📄 <b>Alta por volante (${esc(s.volante_origen)})</b> · datos por confirmar${s.volante_vigencia ? ' · volante vigente hasta ' + esc(String(s.volante_vigencia).slice(0,10)) : ''}<br><span style="font-size:13px;">${esc(VOLANTE_EXPLICACION)}</span> <button class="btn small secondary no-print" onclick="volanteConfirmar(${s.id})">Confirmar datos</button></div>` : ''}
     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div>
@@ -4598,7 +4613,7 @@ async function viewSiniestro(id){
         <p class="subtle" style="margin-top:4px;">${renderSemaforo(s.semaforo)}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">
-        ${puedeEntregar && s.estatus_general!=='Cerrado'?`<button class="btn small secondary" onclick="abrirFormEntrega(${s.id})">${s.fecha_entrega_real?'Editar entrega':'Registrar entrega'}</button>`:''}
+        ${puedeEntregar && s.estatus_general!=='Cerrado'?`<button class="btn small secondary" onclick="abrirFormEntrega(${s.id}, '${esc(String(s.fecha_entrega_real || '').slice(0, 10))}')">${s.fecha_entrega_real?'Editar entrega':'Registrar entrega'}</button>`:''}
         ${puedeCerrar && s.estatus_general!=='Cerrado' && s.estatus_general!=='No reparar' && s.estatus_general!=='Archivada'?`<button class="btn small" onclick="intentarCerrarSiniestro(${s.id})">Cerrar siniestro</button>`:''}
         ${puedeNoReparar && !s.archivado && s.estatus_general!=='Cerrado' && !s.fecha_entrega_real?`<button class="btn small ghost no-print" onclick="abrirNoReparar(${s.id})">🚫 No reparar</button>`:''}
         ${puedeCerrar && !s.archivado && s.estatus_general!=='Cerrado' && !s.fecha_entrega_real?`<button class="btn small ghost no-print" onclick="abrirArchivar(${s.id})">📦 Archivar</button>`:''}
@@ -4609,13 +4624,31 @@ async function viewSiniestro(id){
   <div class="tabs-sub no-print">${subtabs.map(t=>`<button class="${state.subtabSiniestro===t[0]?'active':''}" onclick="setSubtabSiniestro('${t[0]}')">${t[1]}</button>`).join('')}</div>
   <div class="section">${body}</div>`;
 }
-function abrirFormEntrega(siniestroId){
+// 29-dic-2026: ya no hay camino corto. "Registrar entrega" abre el mismo paso a paso que usa Alejandra; esta ventana
+// queda solo para corregir la fecha (o agregar un vale) de una unidad que ya estaba entregada.
+function abrirFormEntrega(siniestroId, fechaActual){
+  if(!fechaActual) return aleEntregar(siniestroId);
   showModal(`
-    <h3>Registrar entrega de la unidad</h3>
-    <div class="field"><label>Fecha de entrega</label><input id="fent_fecha" type="date" value="${todayISO()}"></div>
+    <h3>Editar entrega de la unidad</h3>
+    <div class="field"><label>Fecha de entrega</label><input id="fent_fecha" type="date" value="${esc(fechaActual)}"></div>
     <div class="field"><label>¿Quedó algo pendiente con vale? (opcional)</label><input id="fent_vale" placeholder="Ej. instalar moldura central de fascia trasera"></div>
     <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="guardarEntrega(${siniestroId})">Guardar</button></div>
   `);
+}
+// Falta confirmar el deducible (misma regla que server/deducibleEntrega.js).
+const faltaDeducible = s => Number(s.deducible_aplica) === 1 && !s.fecha_entrega_real && !s.deducible_pagado_confirmado_en && !s.deducible_excepcion_motivo;
+async function deducibleConfirmar(id){
+  if(!confirm('¿Ya viste el comprobante y el deducible está pagado?')) return;
+  try{ await api('PATCH', '/api/siniestros/' + id, { deducible_pagado_confirmado_en: hoyLocalISO() }); toast('Deducible confirmado.', 'success'); render(); }catch(e){}
+}
+function deducibleExcepcion(id){
+  showModal(`<h3 style="margin-top:0;">Entregar sin deducible pagado</h3><p class="subtle" style="margin-top:0;">Queda guardado que lo autorizaste y por qué.</p>
+    <div class="field"><label>Motivo</label><textarea id="ded_motivo" rows="3" maxlength="300" placeholder="Ej. paga el viernes por transferencia"></textarea></div>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="guardarDeducibleExcepcion(${id})">Autorizar entrega</button></div>`);
+}
+async function guardarDeducibleExcepcion(id){
+  try{ await api('POST', `/api/siniestros/${id}/deducible-excepcion`, { motivo: (document.getElementById('ded_motivo') || {}).value || '' });
+    closeModal(); toast('Autorizado. Ya se puede registrar la entrega.', 'success'); render(); }catch(e){}
 }
 async function guardarEntrega(siniestroId){
   const fecha = document.getElementById('fent_fecha').value;

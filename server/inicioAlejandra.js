@@ -138,6 +138,9 @@ function tarjetaDeUnidad(db, s, hoy, contexto){
   const entregada = !vacio(s.fecha_entrega_real);
 
   // 1) ENTREGAS
+  // 29-dic-2026: terminada y con el deducible sin confirmar -> se le avisa antes de que venga el cliente.
+  const faltaDeducible = !entregada && require('./deducibleEntrega').falta(s);
+  if(faltaDeducible && (s.estado_calidad === 'liberado' || s.estado_produccion === 'terminado')) base.falta_deducible = true;
   if(!entregada && s.estado_calidad === 'liberado'){
     if(!yaSeAviso(db, s.id, '5.11')){
       return { ...base, tipo:'aviso', orden:1, color:'rojo', motivo:'Ya está lista: avísale al cliente que puede pasar por ella', ...datosMensaje(s, '5.11') };

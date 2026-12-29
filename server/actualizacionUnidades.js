@@ -255,6 +255,8 @@ function analizar(db, texto, { archivarFaltantes = false } = {}){
     }
     // Una unidad entregada sale de las listas de producción.
     if(nuevo.fecha_entrega_real){
+      const DE = require('./deducibleEntrega'); // 29-dic-2026: mismo candado que en la pantalla
+      if(actual && DE.falta(actual)) r.errores.push(DE.TEXTO);
       nuevo.estado_entrega = 'entregado';
       if(!nuevo.estado_produccion) nuevo.estado_produccion = 'terminado';
       else if(nuevo.estado_produccion !== 'terminado'){ r.avisos.push('Tiene fecha de entregada; la etapa se registra como Terminado.'); nuevo.estado_produccion = 'terminado'; }

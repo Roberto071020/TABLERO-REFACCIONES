@@ -418,6 +418,12 @@ router.patch('/:id', requireAuth, (req, res)=>{
     }
   }
 
+  // 29-dic-2026: tampoco por aquí se registra la entrega con el deducible sin confirmar.
+  if(String(nuevo.fecha_entrega_real || '').trim() && !String(anterior.fecha_entrega_real || '').trim()){
+    const DE = require('../deducibleEntrega');
+    if(DE.falta({ ...anterior, ...nuevo, fecha_entrega_real: null })) return res.status(400).json({ error: DE.TEXTO });
+  }
+
   // Tabla 11: "criterio de salida: alcance autorizado y restricciones conocidas." Autorizada/parcial exige
   // quién autorizó y cuándo respondió (mismos datos que pide la tabla: "fecha envío/respuesta, autorizador").
   if(tocaCampos('estado_autorizacion','autorizacion_fecha_respuesta','autorizador') && ['autorizada','parcial'].includes(nuevo.estado_autorizacion)){
@@ -761,6 +767,13 @@ router.post('/:id/no-reparar', requireAuth, (req, res)=>{
   registrarAuditoria(db, { entidad_tipo:'siniestro', entidad_id: s.id, accion:'no_reparar', campo:'estatus_general',
     valor_anterior: s.estatus_general, valor_nuevo: 'No reparar — ' + motivo, usuario:req.session.user });
   res.json(db.prepare('SELECT * FROM siniestros WHERE id = ?').get(s.id));
+});
+
+// 29-dic-2026: entregar sin el deducible pagado, solo si Roberto lo autoriza con motivo (ver server/deducibleEntrega.js).
+try{ require('../deducibleEntrega').asegurar(db); }catch(e){ console.error('[deducible] asegurar', e && e.message); }
+router.post('/:id/deducible-excepcion', requireAuth, requireRole('admin'), (req, res)=>{
+  try{ res.json(require('../deducibleEntrega').autorizar(db, Number(req.params.id), (req.body || {}).motivo, req.session.user)); }
+  catch(e){ if(!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 });
 
 // 28-dic-2026: archivar siempre con motivo, y ponérselo a las que se archivaron sin él (ver server/archivar.js).
