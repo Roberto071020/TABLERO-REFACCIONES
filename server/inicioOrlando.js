@@ -99,6 +99,16 @@ function calcularInicioOrlando(db){
   // ANA: al llegar al paso 3 Orlando elige BDEO (la valúa él) o ACG (se la envía a Roberto).
   captura.forEach(x => { x.valua_orlando = String(x.aseguradora || '').trim().toUpperCase() === 'ANA' ? 'elige' : VO.valuaOrlando(x.aseguradora); });
 
+  // 30-dic-2026 (solicitud de Orlando y Vanessa): botón para cargar la orden de admisión y el inventario, como Alejandra. Solo si
+  // falta; el inventario únicamente en unidades que se quedan (a una que circula no se le pide, ver requisitosAdmisionFaltantes).
+  const hayDoc = db.prepare(`SELECT 1 FROM archivos WHERE entidad_tipo='siniestro' AND entidad_id=? AND tipo=? AND eliminado=0 LIMIT 1`);
+  const datosDoc = db.prepare('SELECT ubicacion, ingreso_tipo, es_particular FROM siniestros WHERE id = ?');
+  for(const x of [...reautorizar, ...revisar, ...desarme, ...complementos, ...captura]){
+    const s = datosDoc.get(x.siniestro_id) || {};
+    x.falta_orden = !s.es_particular && !hayDoc.get(x.siniestro_id, 'orden_admision');
+    x.falta_inventario = (/^piso/i.test(s.ubicacion || '') || ['grua', 'permanece'].includes(s.ingreso_tipo)) && s.ingreso_tipo !== 'circulando' && !hayDoc.get(x.siniestro_id, 'inventario_fisico');
+  }
+
   const numeros = {
     esperando: esperando.length,
     arrancar: arrancar.length,

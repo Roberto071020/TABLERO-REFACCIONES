@@ -10,7 +10,8 @@ const { requireAuth, requireRole, requireRoleDueno, requireRoleOCubreDani } = re
 const { registrarAuditoria, auditarCambios } = require('../utils');
 const router = express.Router();
 
-const ROLES_EDICION = ['orlando','beto','admin','jefe'];
+// 30-dic-2026 (Roberto: "Si a todo"): Vanessa con los permisos de Orlando, menos valuar Zurich y ANA ("las hace Orla").
+const ROLES_EDICION = ['orlando','vanessa','beto','admin','jefe'];
 const DECISIONES = ['pendiente','autorizado','rechazado','parcial'];
 const ESTADOS = ['detectado','documentando','enviado','en_autorizacion','autorizado','rechazado','incorporado_a_ot'];
 const TIPOS = ['dano_oculto','no_autorizado_inicial'];
@@ -159,7 +160,7 @@ function fotosReautorizacion(c){
 // Orlando") hasta que marca "Ya lo regresé a la aseguradora". Si Roberto ve que sí llevaba fotos, usa "Reactivar"
 // (reincidencia, 12 h) y regresa a Orlando.
 const MOTIVOS_SIN_FOTOS = ['Solo piden justificación por escrito', 'La aseguradora pide regresar el expediente', 'Otro'];
-router.post('/:id/devolver-sin-fotos', requireAuth, requireRole('orlando','admin','jefe'), (req, res)=>{
+router.post('/:id/devolver-sin-fotos', requireAuth, requireRole('orlando','vanessa','admin','jefe'), (req, res)=>{
   const c = db.prepare('SELECT * FROM complementos WHERE id = ?').get(req.params.id);
   if(!c) return res.status(404).json({ error:'Complemento no encontrado.' });
   if(c.tipo !== 'no_autorizado_inicial' || c.decision !== 'pendiente' || !['detectado','documentando'].includes(c.estado)) return res.status(400).json({ error:'Solo aplica a reautorizaciones pendientes.' });
@@ -184,7 +185,7 @@ router.post('/:id/regresado-aseguradora', requireAuth, requireRoleDueno('admin',
 // 13-nov-2026 (Orlando, aprobado por Roberto): la reautorización depende de Daniela (p. ej. confirmar algo con el
 // proveedor antes de regresar el expediente). Orlando la pasa a Daniela con una observación y su reloj se detiene;
 // cuando Daniela responde, regresa a Orlando con las horas que le quedaban (mínimo 1 h).
-router.post('/:id/con-daniela', requireAuth, requireRole('orlando','admin','jefe'), (req, res)=>{
+router.post('/:id/con-daniela', requireAuth, requireRole('orlando','vanessa','admin','jefe'), (req, res)=>{
   const c = db.prepare('SELECT * FROM complementos WHERE id = ?').get(req.params.id);
   if(!c) return res.status(404).json({ error:'Complemento no encontrado.' });
   if(c.tipo !== 'no_autorizado_inicial' || c.decision !== 'pendiente') return res.status(400).json({ error:'Solo aplica a reautorizaciones pendientes.' });

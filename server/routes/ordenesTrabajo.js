@@ -5,7 +5,7 @@ const { requireAuth, requireRole } = require('../auth');
 const { registrarAuditoria, auditarCambios } = require('../utils');
 const router = express.Router();
 
-const ROLES_EDICION = ['beto','orlando','admin','jefe'];
+const ROLES_EDICION = ['beto','orlando','vanessa','admin','jefe'];
 
 router.get('/', requireAuth, (req, res)=>{
   const { siniestro_id } = req.query;

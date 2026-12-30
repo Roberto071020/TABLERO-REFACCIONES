@@ -7,7 +7,7 @@ const { requireAuth, requireRole } = require('../auth');
 const { registrarAuditoria, auditarCambios } = require('../utils');
 const router = express.Router();
 
-const ROLES_EDICION = ['beto','orlando','admin','jefe'];
+const ROLES_EDICION = ['beto','orlando','vanessa','admin','jefe'];
 const ESTADOS = ['programado','en_proceso','detenido','terminado'];
 const CAUSAS_BLOQUEO = ['pieza_faltante','complemento_pendiente','capacidad','falla_equipo','ausencia','retrabajo'];
 

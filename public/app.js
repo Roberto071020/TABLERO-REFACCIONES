@@ -295,6 +295,11 @@ async function aplicarMiPantalla(){
   try{ MIPANT = await api('GET', '/api/mi-pantalla', null, { silent:true }); ponerMiPantalla(MIPANT); }catch(e){}
   if(MIPANT && !MIPANT.elegida && state.view === 'inicio') render();
 }
+// 30-dic-2026 (solicitud del equipo; Roberto lo quiso para todos): Excel con las unidades donde tengo algo pendiente.
+function botonExcelPendientes(){
+  if(!currentUser || ['tecnico','consulta'].includes(currentUser.rol)) return '';
+  return `<a class="btn secondary" style="display:block;text-align:center;text-decoration:none;margin:10px 0 14px;" href="/api/mis-pendientes/excel" download>📊 Descargar mis pendientes (Excel)</a>`;
+}
 function tarjetaMiPantalla(){
   if(!puedePersonalizar() || !MIPANT || MIPANT.elegida) return '';
   return `<div class="section" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:2px dashed var(--azul-claro);">
@@ -394,13 +399,13 @@ const TABS = [
   {k:'recibidas', label:'Piezas recibidas', roles:['operativo','admin','jefe']},
   {k:'proveedores', label:'Proveedores', roles:['operativo','admin','jefe']},
   {k:'carga', label:'Carga masiva', roles:['operativo','admin']},
-  {k:'tecnica', label:'Revisión técnica', roles:['orlando','admin','jefe']},
+  {k:'tecnica', label:'Revisión técnica', roles:['orlando','vanessa','admin','jefe']},
   {k:'expediente', label:'Armado de expediente', roles:['vanessa','orlando','admin','jefe']},
   {k:'valuacion', label:'Valuación / autorización', roles:['orlando','admin','jefe'], sinSupervisa:true}, // 3-dic-2026: valuar es de Roberto
   {k:'produccion', label:'Producción', roles:['beto','admin','jefe']},
   // 16-dic-2026 (Orlando, aprobado por Roberto): agenda de citas a reparación, visible para todos.
   {k:'citas', label:'Citas a reparación', roles:['admin','jefe','operativo','atencion_cliente','orlando','vanessa','beto']},
-  {k:'calidad', label:'Calidad / entrega', roles:['beto','orlando','atencion_cliente','admin','jefe']},
+  {k:'calidad', label:'Calidad / entrega', roles:['beto','orlando','vanessa','atencion_cliente','admin','jefe']},
   {k:'reglas', label:'Reglas', roles:['admin','jefe']},
   {k:'respaldos', label:'Respaldos', roles:['admin']},
   // Bandeja manual asistida de WhatsApp (rama whatsapp-bandeja-manual, 14-sep-2026): abierta a TODOS los
@@ -502,7 +507,8 @@ async function render(){
   if(!mismaPantalla) app.innerHTML = '<div class="empty">Cargando…</div>';
   if(await bloqueoEntrada(app)){ RENDER_CLAVE = null; return; }
   try{
-    if(state.view==='inicio') app.innerHTML = tarjetaMiPantalla() + await bloqueMisPendientes() + await viewInicio(); // 27-nov-2026: tarjeta "elige tu pantalla"; 9-dic-2026: mis pendientes
+    if(['inicio','clientes-ale','refacciones-dani','mensajes-clientes'].includes(state.view)) await cargarUbicaciones(); // 30-dic-2026
+    if(state.view==='inicio') app.innerHTML = tarjetaMiPantalla() + await bloqueMisPendientes() + botonExcelPendientes() + await viewInicio(); // 27-nov-2026: tarjeta "elige tu pantalla"; 9-dic-2026: mis pendientes
     else if(state.view==='clientes') app.innerHTML = await viewClientes();
     else if(state.view==='pendientes-hoy') app.innerHTML = await viewPendientesHoy();
     else if(state.view==='vales') app.innerHTML = await viewVales();
@@ -1209,7 +1215,7 @@ async function viewInicioBeto(){
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">
         <span class="link" style="font-weight:700;font-size:16px;" onclick="goSiniestro(${x.id})">${esc(x.vehiculo || x.numero)}</span>${fechaBadge(x)}
       </div>
-      <div class="subtle" style="margin:2px 0 6px;">${esc(x.placas || '')}${x.placas ? ' · ' : ''}${esc(x.numero)} · ${esc(x.aseguradora || '')}${x.es_autosurtido ? ' · Autosurtido' : ''}</div>
+      <div class="subtle" style="margin:2px 0 6px;">${etiquetaUbicacion(x.id)} ${esc(x.placas || '')}${x.placas ? ' · ' : ''}${esc(x.numero)} · ${esc(x.aseguradora || '')}${x.es_autosurtido ? ' · Autosurtido' : ''}</div>
       ${x.estado_produccion === 'detenido' ? (() => {
         const m = MOTIVOS_DETENIDO[x.detenido_motivo];
         const dias = x.detenido_desde ? Math.max(0, Math.floor((Date.now() - Date.parse(String(x.detenido_desde).replace(' ', 'T') + 'Z')) / 86400000)) : null;
@@ -1638,7 +1644,7 @@ function aleTarjetaHtml(t, i){
       <span style="font-weight:700;font-size:16px;">${titulo}</span>
       <span class="link" style="font-size:13px;white-space:nowrap;" onclick="goSiniestro(${t.id})">Ver expediente</span>
     </div>
-    ${sub ? `<div class="subtle" style="margin:2px 0 6px;">${sub}</div>` : ''}
+    ${sub || UBICACIONES[t.id] ? `<div class="subtle" style="margin:2px 0 6px;">${[etiquetaUbicacion(t.id), sub].filter(Boolean).join(' · ')}</div>` : ''}
     ${t.volante && t.tipo !== 'volante' ? `<div style="margin-bottom:6px;"><span class="badge azul" title="${esc(VOLANTE_EXPLICACION)}">📄 Alta por volante · datos por confirmar</span></div>` : ''}
     <div style="margin-bottom:10px;"><span class="badge ${t.color || 'gris'}" style="white-space:normal;">${esc(t.motivo || '')}</span></div>
     ${t.falta_deducible ? `<div style="margin-bottom:10px;"><span class="badge ambar" style="white-space:normal;">💰 Lleva deducible: que lo pague antes de la entrega</span> <button class="btn small secondary" onclick="deducibleConfirmar(${t.id})">Ya pagó</button></div>` : ''}
@@ -2046,7 +2052,7 @@ const agFecha = f => { const d = new Date(f + 'T12:00:00Z'); return `${AG_DIAS[d
 const agHora = h => { const [a, b] = h.split(':').map(Number); return `${a > 12 ? a - 12 : a}:${String(b).padStart(2,'0')} ${a >= 12 ? 'pm' : 'am'}`; };
 const AG_ESTADO = { agendada:['azul','Agendada'], llego:['verde','✅ Llegó'], no_llego:['rojo','No llegó'] };
 async function bloqueRevisionesHoy(){
-  if(!currentUser || !['orlando','atencion_cliente'].includes(currentUser.rol)) return '';
+  if(!currentUser || !['orlando','vanessa','atencion_cliente'].includes(currentUser.rol)) return '';
   let d; try{ d = await api('GET', '/api/agenda-revisiones?dias=1', null, { silent:true }); }catch(e){ return ''; }
   const dia = (d.dias || []).find(x => x.fecha === d.hoy);
   const citas = dia ? dia.citas.filter(c => c.estado === 'agendada' || c.estado === 'llego') : [];
@@ -2439,8 +2445,20 @@ function cajaInicio(contenido){ return `<div class="section" style="margin:8px 0
 // tarjetas de los inicios muestran el número de siniestro y, cuando se conoce, la fecha del último movimiento.
 // 28-nov-2026 (Orlando: "es necesario que aparezca el número de siniestro en estas tarjetas del panel principal, ejemplo
 // FIESTA BLANCO 2015 (NUMERO SINIESTRO)"): el número va junto al nombre, no en la línea gris de abajo.
+// 30-dic-2026 (solicitud del equipo): en cada unidad se ve si está en piso o circulando.
+let UBICACIONES = {};
+async function cargarUbicaciones(){
+  if(!currentUser || currentUser.rol === 'tecnico') return;
+  try{ UBICACIONES = await api('GET', '/api/siniestros/ubicaciones', null, { silent:true }) || {}; }catch(e){}
+}
+function etiquetaUbicacion(id){ const u = UBICACIONES[id]; return u ? `<span class="badge ${u === 'En piso' ? 'verde' : 'azul'}">${u === 'En piso' ? '🏠' : '🚗'} ${u}</span>` : ''; }
+// Botones para cargar la orden de admisión y el inventario desde el inicio de Orlando y Vanessa (los mismos que usa Alejandra).
+function botonesDocs(x){
+  const b = (tipo, texto) => `<label class="btn secondary" style="text-align:center;">📷 ${texto}<input type="file" accept="image/*,.pdf" hidden onchange="aleSubirDoc(this, ${x.siniestro_id}, '${tipo}')"></label>`;
+  return (x.falta_orden ? b('orden_admision', 'Orden de admisión') : '') + (x.falta_inventario ? b('inventario_fisico', 'Inventario firmado') : '');
+}
 function encabezadoUnidad(id, vehiculo, numero, extra, fecha){
-  const linea = [extra, fecha ? `🕒 ${esc(fechaCorta(String(fecha).slice(0, 10)))}` : ''].filter(Boolean).join(' · ');
+  const linea = [etiquetaUbicacion(id), extra, fecha ? `<span style="white-space:nowrap;">🕒 ${esc(fechaCorta(String(fecha).slice(0, 10)))}</span>` : ''].filter(Boolean).join(' · ');
   return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
       <span style="font-weight:700;font-size:16px;">${esc(vehiculo || ('Siniestro ' + numero))}${vehiculo && numero ? ` <span style="font-weight:600;">(${esc(numero)})</span>` : ''}</span>
       <span class="link" style="font-size:13px;white-space:nowrap;" onclick="goSiniestro(${id})">Ver expediente</span>
@@ -2728,6 +2746,7 @@ async function viewInicioOrlando(){
     api('GET', '/api/detenidas', null, { silent:true }).catch(() => ({ detenidas: [] }))]);
   const n = d.numeros;
   const sub = x => [x.placas, x.cliente_nombre, x.aseguradora].filter(Boolean).map(esc).join(' · ');
+  const esVanessa = !!currentUser && currentUser.rol === 'vanessa';
   const PASO = { excel:['Captúrala en Excel', '✔ Ya la capturé en Excel'], fotos:['Completa fotos y carpeta', '✔ Fotos y carpeta completas'], enviar:['Lista: envíasela a Roberto', '📤 Ya se la envié a Roberto'] };
   return `
   <h2 style="margin-bottom:4px;">Hola, ${esc((currentUser && currentUser.nombre) || 'Orlando')} 👋</h2>
@@ -2756,18 +2775,21 @@ async function viewInicioOrlando(){
         <button class="btn" onclick="FotosSC.abrirSubirFotos(${c.siniestro_id}, 'reautorizacion', { titulo:'Fotos editadas para reautorizar' })">📷 Subir fotos editadas</button>
         ${c.fotos_editadas ? `<button class="btn secondary" onclick="orlComplementoEnviado(${c.id}, true)">✔ Ya se enviaron</button>` : ''}
         ${c.con_daniela ? '' : `<button class="btn secondary" onclick="orlConDaniela(${c.id})">⏸ Depende de Daniela</button>`}
+        ${botonesDocs(c)}
       </div>`))}
   ${seccionInicio('revisar', '1. Revisar unidades nuevas', 'Ya las recibió Alejandra. Empieza por la que lleva más tiempo esperando.', d.revisar,
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.fecha_hora_disponible_revision)}
       <div style="margin-bottom:10px;">${x.estado_revision_tecnica === 'en_revision' ? '<span class="badge azul">Ya la empezaste</span>' : `<span class="badge ${x.dias_esperando >= 1 ? 'rojo' : 'ambar'}">${x.dias_esperando >= 1 ? `Esperando hace ${x.dias_esperando} día(s)` : 'Llegó hoy'}</span>`}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn" onclick="orlRevisar(${x.siniestro_id}, '${esc(x.vehiculo || x.siniestro_numero)}')">🔍 ${x.estado_revision_tecnica === 'en_revision' ? 'Continuar revisión' : 'Revisar'}</button>
+        ${botonesDocs(x)}
         <button class="btn ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
       </div>`))}
   ${seccionInicio('desarme', '2. Terminar las que esperaban desarme', 'Cuando ya estén desarmadas, termina la revisión.', d.desarme,
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.actualizado_en)}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn" onclick="orlTerminarRevision(${x.siniestro_id})">✔ Ya se desarmó: revisión terminada</button>
+        ${botonesDocs(x)}
         <button class="btn ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
       </div>`))}
   ${seccionInicio('complementos', '3. Hacer complementos', 'Daños ocultos que salieron en la reparación. Documéntalos con fotos y envíalos.', d.complementos,
@@ -2776,22 +2798,24 @@ async function viewInicioOrlando(){
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn secondary" onclick="FotosSC.abrirSubirFotos(${c.siniestro_id}, 'otra', { titulo:'Fotos del complemento' })">📷 Fotos del daño</button>
         <button class="btn" onclick="orlComplementoEnviado(${c.id}, false)">✔ Complemento enviado</button>
+        ${botonesDocs(c)}
       </div>`))}
   ${seccionInicio('captura', '4. Captura y envío a Roberto', 'Lo que antes hacía Vanessa: cada unidad te dice su siguiente paso. ⚠️ Aunque mandes el correo, si no terminas aquí a Roberto NO le llega para valuar.', d.captura,
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x), x.revision_tecnica_terminada_en)}
-      <div style="margin-bottom:10px;"><span class="badge ambar">${x.paso === 'enviar' && x.valua_orlando === 'elige' ? 'Lista: BDEO la valúas tú · ACG va a Roberto' : x.paso === 'enviar' && x.valua_orlando ? 'Lista: valúala y envíala a la aseguradora' : PASO[x.paso][0]}</span> <span class="subtle">Paso ${x.paso === 'excel' ? 1 : x.paso === 'fotos' ? 2 : 3} de 3</span>${x.valua_orlando === true ? ' <span class="badge azul">La valúas tú</span>' : ''}</div>
+      <div style="margin-bottom:10px;"><span class="badge ambar">${x.paso === 'enviar' && x.valua_orlando && esVanessa ? (x.valua_orlando === 'elige' ? 'Lista: BDEO la valúa Orlando · ACG va a Roberto' : 'Lista: la valúa Orlando') : x.paso === 'enviar' && x.valua_orlando === 'elige' ? 'Lista: BDEO la valúas tú · ACG va a Roberto' : x.paso === 'enviar' && x.valua_orlando ? 'Lista: valúala y envíala a la aseguradora' : PASO[x.paso][0]}</span> <span class="subtle">Paso ${x.paso === 'excel' ? 1 : x.paso === 'fotos' ? 2 : 3} de 3</span>${x.valua_orlando === true && !esVanessa ? ' <span class="badge azul">La valúas tú</span>' : ''}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn" onclick="orlCaptura(${x.siniestro_id})">📋 Captura y envío</button>
+        ${botonesDocs(x)}
         <button class="btn ghost" onclick="abrirNoReparar(${x.siniestro_id})">🚫 No reparar</button>
       </div>`))}
   ${/* 3-dic-2026 (Roberto: "Zurich y ANA los valúa él"): lo que antes era de Roberto, solo para esas dos aseguradoras. */''}
-  ${seccionInicio('orl-esperando', '5. Zurich y ANA: esperando a la aseguradora', 'Las valuaste tú. Cuando contesten, regístralo aquí. En rojo, las de más de 3 días hábiles.', d.esperando || [],
+  ${/* 30-dic-2026 (Roberto): las valuaciones de Zurich y ANA "las hace Orla"; a Vanessa no le salen. */ esVanessa ? '' : seccionInicio('orl-esperando', '5. Zurich y ANA: esperando a la aseguradora', 'Las valuaste tú. Cuando contesten, regístralo aquí. En rojo, las de más de 3 días hábiles.', d.esperando || [],
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x))}
       <div style="margin-bottom:10px;">${x.vencida ? `<span class="badge rojo">Sin respuesta desde ${esc(fechaCorta(x.enviada))}</span>`
         : x.enviada ? `<span class="badge azul">Enviada el ${esc(fechaCorta(x.enviada))}</span>` : '<span class="badge gris">Sin fecha de envío</span>'}
         ${x.sistema_valuacion ? ` <span class="badge gris">${esc(x.sistema_valuacion)}</span>` : ''}${x.por_aclarar ? ' <span class="badge ambar">Por aclarar</span>' : ''}</div>
       <button class="btn" onclick="robRespuesta(${x.siniestro_id}, '${esc(x.vehiculo || x.siniestro_numero)}')">✅ Llegó la respuesta</button>`))}
-  ${seccionInicio('orl-arrancar', '6. Zurich y ANA: arrancar', 'Autorizadas. Con la OT y los proveedores, envía el expediente completo: se avisa a Alejandra y Daniela.', d.arrancar || [],
+  ${esVanessa ? '' : seccionInicio('orl-arrancar', '6. Zurich y ANA: arrancar', 'Autorizadas. Con la OT y los proveedores, envía el expediente completo: se avisa a Alejandra y Daniela.', d.arrancar || [],
     x => cajaInicio(`${encabezadoUnidad(x.siniestro_id, x.vehiculo, x.siniestro_numero, sub(x))}
       <div style="margin-bottom:10px;">${x.falta_ot ? '<span class="badge ambar">Falta subir la OT</span>' : '<span class="badge verde">Lista para arrancar</span>'}${x.estado_autorizacion === 'parcial' ? ' <span class="badge ambar">Autorización parcial</span>' : ''}</div>
       <button class="btn" onclick="enviarExpedienteCompleto(${x.siniestro_id})">🚀 Enviar expediente completo</button>`))}
@@ -2981,7 +3005,7 @@ async function orlCaptura(id){
   // 5-dic-2026 (Orlando): exprés/autosurtido -> paso 3 con opción "Se valúa a su ingreso".
   const expAuto = !esAna && !valuaYo && ['EXPRES', 'AUTO_SURTIDO'].includes(s.tipo_reparacion);
   const hecho = { excel: !!s.excel_capturado, fotos: !!s.fotos_completas, enviar: !!s.valuacion_fecha_envio || !!s.enviado_propietario };
-  const pasos = esAna ? [ORL_PASOS[0], ORL_PASOS[1], ['enviar', s.sistema_valuacion === 'ACG' ? 'Enviada a Roberto (ACG)' : s.valuacion_fecha_envio ? 'Valué y envié (BDEO)' : 'BDEO: la valúo yo · ACG: va a Roberto']]
+  const pasos = esAna ? [ORL_PASOS[0], ORL_PASOS[1], ['enviar', s.sistema_valuacion === 'ACG' ? 'Enviada a Roberto (ACG)' : s.valuacion_fecha_envio ? 'Valué y envié (BDEO)' : 'BDEO: la valúa Orlando · ACG: va a Roberto']]
     : valuaYo ? [ORL_PASOS[0], ORL_PASOS[1], ['enviar', 'Valué y envié a la aseguradora']] : ORL_PASOS;
   const siguiente = pasos.find(([k]) => !hecho[k]);
   showModal(`<h3 style="margin-top:0;">📋 ${valuaYo ? 'Captura y valuación' : 'Captura y envío a Roberto'}</h3>
@@ -2990,7 +3014,8 @@ async function orlCaptura(id){
       ${pasos.map(([k, t], i) => hecho[k]
         ? `<div style="padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-weight:600;">✔ ${i + 1}. ${t}</div>`
         : siguiente && siguiente[0] === k
-          ? `<button class="btn" style="text-align:left;padding:12px;" onclick="${expAuto && k === 'enviar' ? `orlTipoEnvio(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : esAna && k === 'enviar' ? `orlAnaSistema(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : valuaYo && k === 'enviar' ? `orlValueEnvie(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}', '${esc(s.aseguradora || '')}')` : `orlCapturaPaso(${id}, '${k}')`}">${i + 1}. ${t}</button>`
+          ? k === 'enviar' && valuaYo && !esAna && currentUser.rol === 'vanessa' ? `<div style="padding:10px 12px;border-radius:10px;border:1px dashed var(--border);">${i + 1}. La valúa y la envía <b>Orlando</b>. Tu parte ya quedó.</div>`
+          : `<button class="btn" style="text-align:left;padding:12px;" onclick="${expAuto && k === 'enviar' ? `orlTipoEnvio(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : esAna && k === 'enviar' ? `orlAnaSistema(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}')` : valuaYo && k === 'enviar' ? `orlValueEnvie(${id}, '${esc(s.vehiculo || s.numero).replace(/'/g, '&#39;')}', '${esc(s.aseguradora || '')}')` : `orlCapturaPaso(${id}, '${k}')`}">${i + 1}. ${t}</button>`
           : `<div style="padding:10px 12px;border-radius:10px;border:1px dashed var(--border);color:var(--gris-500);">${i + 1}. ${t}</div>`).join('')}
     </div>
     ${!siguiente ? (valuaYo && s.valuacion_fecha_envio ? '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> ya está en "Esperando a la aseguradora".</p>' : '<p style="margin:12px 0 0;"><b>🎉 Listo:</b> a Roberto ya le llegó para valuar.</p>') : ''}
@@ -3001,7 +3026,7 @@ function orlAnaSistema(id, nombre){
   showModal(`<h3 style="margin-top:0;">ANA: ¿por dónde se valúa?</h3>
     <p class="subtle" style="margin-top:0;">${esc(nombre)}</p>
     <div style="display:flex;flex-direction:column;gap:8px;">
-      <button class="btn" style="text-align:left;padding:12px;" onclick="orlValueEnvie(${id}, '${esc(nombre).replace(/'/g, '&#39;')}', 'ANA')">📱 BDEO: la valúo yo</button>
+      ${currentUser.rol === 'vanessa' ? '<div style="padding:10px 12px;border-radius:10px;border:1px dashed var(--border);">📱 BDEO: la valúa <b>Orlando</b>. Tu parte ya quedó.</div>' : `<button class="btn" style="text-align:left;padding:12px;" onclick="orlValueEnvie(${id}, '${esc(nombre).replace(/'/g, '&#39;')}', 'ANA')">📱 BDEO: la valúo yo</button>`}
       <button class="btn secondary" style="text-align:left;padding:12px;" onclick="orlAnaAcg(${id})">🖥️ ACG: se la envío a Roberto</button>
     </div>
     <div class="modal-actions"><button class="btn secondary" onclick="orlCaptura(${id})">← Atrás</button></div>`);
@@ -4091,7 +4116,7 @@ async function viewSiniestro(id){
     const hallazgos = await api('GET','/api/danos-evidencia?siniestro_id='+id);
     const archivosDisp = await api('GET','/api/archivos?entidad_tipo=siniestro&entidad_id='+id);
     const puedeAdmision = currentUser && ['atencion_cliente','vanessa','admin','jefe'].includes(currentUser.rol);
-    const puedeTecnica = currentUser && ['orlando','admin','jefe'].includes(currentUser.rol);
+    const puedeTecnica = currentUser && ['orlando','vanessa','admin','jefe'].includes(currentUser.rol);
     const puedeCaptura = currentUser && ['orlando','vanessa','admin','jefe'].includes(currentUser.rol);
     // Puntos 5-8 del documento PORTAL SC (Orlando, 8-sep-2026): flujo de Autosurtidos -- solo se consulta
     // la tabla de piezas si el expediente en verdad es autosurtido, para no gastar una llamada de más en
@@ -4314,7 +4339,7 @@ async function viewSiniestro(id){
       <tr><td>Expediente completo</td><td>${s.expediente_completo_enviado_en?`<span class="badge verde">Enviado el ${esc(s.expediente_completo_enviado_en.slice(0,16).replace('T',' '))}</span>`:(puedeSolicitarReautorizacion?`<button class="btn small" onclick="enviarExpedienteCompleto(${id})">Enviar expediente completo al equipo</button>`:'<span class="subtle">—</span>')}</td></tr>
     </tbody></table>`;
   } else if(state.subtabSiniestro==='produccion'){
-    const puedeProduccion = currentUser && ['beto','orlando','admin','jefe'].includes(currentUser.rol);
+    const puedeProduccion = currentUser && ['beto','orlando','vanessa','admin','jefe'].includes(currentUser.rol);
     // Pedido de Roberto (2-sep-2026): Alejandra también necesita poder subir la foto obligatoria de cada
     // etapa (llega a recibir fotos de los técnicos, o está presente en el taller), sin darle el resto de
     // permisos de producción (no debe poder cambiar estado/avance/técnico de la operación, eso lo dejamos
@@ -4405,7 +4430,7 @@ async function viewSiniestro(id){
     </tbody></table>`}
     ${puedeProduccion?`<div style="margin-top:8px;"><button class="btn small" onclick="abrirFormNuevoRetrabajo(${id})">+ Agregar retrabajo</button></div>`:''}`;
   } else if(state.subtabSiniestro==='calidad'){
-    const puedeCalidad = currentUser && ['beto','orlando','admin','jefe'].includes(currentUser.rol);
+    const puedeCalidad = currentUser && ['beto','orlando','vanessa','admin','jefe'].includes(currentUser.rol);
     // Flujo de reparación (31-ago-2026), punto 5 autorizado por Roberto: "el checklist lo puede hacer
     // cualquiera de oficina" -- Beto sigue siendo el responsable principal, pero ya no es el único que
     // puede capturar los 7 rubros (a diferencia de "Actualizar estado de calidad", que sigue restringido).
@@ -4621,7 +4646,7 @@ async function viewSiniestro(id){
         ${s.cliente_nombre?`<p class="subtle">Cliente: ${esc(s.cliente_nombre)}${s.cliente_telefono?' · '+esc(s.cliente_telefono):''}${s.etapa_actual?' · Etapa: '+esc(s.etapa_actual):''}</p>`:''}
         <p class="subtle">Entrega de unidad: ${s.fecha_entrega_real?esc(s.fecha_entrega_real):'<span class="badge ambar">Sin registrar</span>'}</p>
         <p class="subtle">Fecha de entrega prometida: ${s.fecha_entrega_prevista?`<b>${esc(s.fecha_entrega_prevista)}</b>`:'<span class="badge ambar">Sin capturar</span>'}
-          ${!s.fecha_entrega_real && currentUser && (s.fecha_entrega_prevista ? ['operativo','admin','jefe'] : ['beto','atencion_cliente','operativo','orlando','admin','jefe']).includes(currentUser.rol)
+          ${!s.fecha_entrega_real && currentUser && (s.fecha_entrega_prevista ? ['operativo','admin','jefe'] : ['beto','atencion_cliente','operativo','orlando','vanessa','admin','jefe']).includes(currentUser.rol)
             ? `<button class="btn small secondary no-print" onclick="abrirFormFechaEntrega(${s.id})">${s.fecha_entrega_prevista?'Cambiar fecha':'Capturar fecha'}</button>`:''}</p>
         <p class="subtle" style="margin-top:4px;">${renderSemaforo(s.semaforo)}</p>
       </div>

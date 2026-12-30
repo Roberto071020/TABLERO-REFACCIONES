@@ -20,11 +20,13 @@ function calcularCompleto(row){
 // la API directamente. Esto formaliza en el servidor la misma separación que ya existe en pantalla, para
 // que "solo lectura" sea real y no solo una convención de la interfaz. Los campos generales del expediente
 // (vehículo, placas, cliente, notas, etc.) siguen abiertos a cualquier usuario autenticado, como siempre.
+// 30-dic-2026 (Roberto: "Si a todo"): Vanessa con los permisos de Orlando, menos valuar Zurich y ANA ("las hace Orla").
+// Por eso el grupo 'valuación/autorización' se queda sin ella.
 const GRUPOS_CAMPOS_RESTRINGIDOS = [
   { campos:['cita_fecha','grua_operador','grua_hora','fecha_admision','kilometraje','combustible_nivel','llaves_entregadas','pertenencias','estado_admision','motivo_admision','ingreso_tipo','ingreso_seguro','requiere_dado_seguridad','dado_seguridad_colocado','grupo_whatsapp_creado','es_particular','deducible_aplica'],
     roles:['atencion_cliente','vanessa','admin','jefe'], nombre:'admisión' },
   { campos:['estado_revision_tecnica','riesgo_seguridad','riesgo_seguridad_motivo','estado_evidencia','tipo_reparacion'],
-    roles:['orlando','admin','jefe'], nombre:'revisión técnica' },
+    roles:['orlando','vanessa','admin','jefe'], nombre:'revisión técnica' },
   { campos:['fecha_borrador_captura','excel_capturado','excel_capturado_fecha','fotos_completas','fotos_completas_fecha','enviado_propietario','enviado_propietario_fecha'],
     roles:['orlando','vanessa','admin','jefe', ...require('../taller').rolesArmadoExtra], nombre:'captura y envío' }, // 4-dic-2026: Melany en Pits Boca
   { campos:['estado_expediente','sistema_valuacion','expediente_folio','expediente_listo_fecha'],
@@ -34,7 +36,7 @@ const GRUPOS_CAMPOS_RESTRINGIDOS = [
       'estado_autorizacion','autorizacion_fecha_envio','autorizacion_fecha_respuesta','autorizador','autorizacion_importe','autorizacion_restricciones',
       'piezas_autorizadas_cambio','estado_valuacion'],
     roles:['orlando','admin','jefe'], nombre:'valuación/autorización' },
-  { campos:['estado_produccion','entrega_compromiso_gnp'], roles:['beto','orlando','admin','jefe'], nombre:'producción' },
+  { campos:['estado_produccion','entrega_compromiso_gnp'], roles:['beto','orlando','vanessa','admin','jefe'], nombre:'producción' },
   // Puntos 5-8 del documento PORTAL SC (Orlando, 8-sep-2026): flujo de Autosurtidos. Daniela cotiza
   // (autosurtido_cotizado_en) y regresa el expediente a Alejandra, quien agenda la cita de ingreso
   // (cita_fecha, ya cubierto por el grupo de admisión), anota el reingreso físico y carga el inventario
@@ -76,6 +78,13 @@ router.get('/', requireAuth, (req, res)=>{
   else if(archivado !== 'all'){ sql += ' AND archivado = 0'; }
   sql += ' ORDER BY creado_en DESC';
   res.json(db.prepare(sql).all(...params));
+});
+
+// 30-dic-2026: dónde está cada unidad activa, para la etiqueta "En piso / Circulando" de todas las listas.
+router.get('/ubicaciones', requireAuth, requireRole('orlando','vanessa','beto','operativo','atencion_cliente','consulta','admin','jefe'), (req, res)=>{
+  const o = {};
+  for(const s of db.prepare(`SELECT id, ubicacion FROM siniestros WHERE archivado = 0`).all()) o[s.id] = require('../misPendientes').ubicacionTexto(s.ubicacion);
+  res.json(o);
 });
 
 router.get('/:id', requireAuth, (req, res)=>{
@@ -334,7 +343,7 @@ router.patch('/:id', requireAuth, (req, res)=>{
       && String(req.body.fecha_entrega_prevista || '') !== String(anterior.fecha_entrega_prevista || '')){
     const rol = req.session.user.rol;
     const esCambio = !!(anterior.fecha_entrega_prevista && String(anterior.fecha_entrega_prevista).trim());
-    const pueden = esCambio ? ['operativo','admin','jefe'] : ['beto','atencion_cliente','operativo','orlando','admin','jefe'];
+    const pueden = esCambio ? ['operativo','admin','jefe'] : ['beto','atencion_cliente','operativo','orlando','vanessa','admin','jefe'];
     if(!pueden.includes(rol)){
       return res.status(403).json({ error: esCambio
         ? 'La fecha de entrega ya está capturada; solo Daniela o Roberto pueden cambiarla.'
