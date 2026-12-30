@@ -61,6 +61,12 @@ function motivoCierre(db, t){
   if(!s) return null;
   const general = motivoUnidadCerrada(db, t, s); // 12-dic-2026
   if(general) return general;
+  // 29-dic-2026: la bienvenida vivía en dos lados sin conectar. Se cierra si en Mensajes ya quedó atendida o si ya caducó.
+  if(t.disparador === 'alta_expediente'){
+    const IA = require('./inicioAlejandra');
+    if(IA.yaSeAviso(db, s.id, '5.1')) return 'la bienvenida ya quedó atendida en Mensajes a clientes';
+    return IA.bienvenidaCaducada(s) ? 'la bienvenida no se envió a tiempo y ya no aplica' : null;
+  }
   const desde = String(t.creado_en || '').replace('T', ' ').slice(0, 19);
   const cambio = campo => db.prepare(`SELECT valor_nuevo, fecha FROM auditoria WHERE entidad_tipo='siniestro' AND entidad_id=? AND campo=? AND fecha > ? ORDER BY id DESC LIMIT 1`).get(s.id, campo, desde);
   if(clase === 'seguimiento'){
@@ -121,6 +127,12 @@ function faltaParaCerrar(db, t, hoy = new Date(Date.now() - 6 * 3600000).toISOSt
   return null;
 }
 
+// 29-dic-2026: pendientes de mensaje al cliente que se pueden quitar con "Ya no aplica" (con motivo). Las quejas (⭐) no.
+function admiteNoAplica(t){
+  const esMensaje = t.disparador === 'alta_expediente' || t.tipo === 'mensaje' || t.responsable_rol === 'vanessa';
+  return esMensaje && claseTarea(t) !== 'seguimiento' && !/⭐|queja/i.test(String(t.descripcion || ''));
+}
+
 // Revisa los pendientes abiertos y cierra solos los que ya se cumplieron. Regresa cuántos cerró.
 function revisarCierres(db){
   asegurar(db);
@@ -146,4 +158,4 @@ function siguienteDiaHabil(desde = new Date()){
   return d.toISOString().slice(0, 10);
 }
 
-module.exports = { asegurar, claseTarea, motivoCierre, faltaParaCerrar, revisarCierres, siguienteDiaHabil };
+module.exports = { asegurar, claseTarea, motivoCierre, faltaParaCerrar, admiteNoAplica, revisarCierres, siguienteDiaHabil };

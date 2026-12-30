@@ -1533,6 +1533,7 @@ async function viewMensajesClientes(){
   <p class="subtle" style="margin-top:0;">${esVane ? 'Tú eres la responsable de que cada cliente reciba su mensaje.' : 'Vane es la responsable; si ves uno pendiente, también lo puedes mandar.'}
     Toca <b>Enviar WhatsApp</b>: se abre con el mensaje ya escrito, solo dale enviar y confirma aquí. Si pasan 2 horas sin enviarse les llega un aviso a Vane, Ale y Dani; a las 4 horas le llega a Roberto.</p>
   ${atrasados ? `<div class="section" style="margin:8px 0;padding:10px;border-left:4px solid #dc2626;">⚠️ <b>${atrasados} mensaje${atrasados === 1 ? '' : 's'} con más de 2 horas sin enviarse.</b> Empieza por esos.</div>` : ''}
+  ${d.perdidos && (d.perdidos.no_enviados || d.perdidos.no_aplica) ? `<p class="subtle" style="margin:6px 0;">Este mes: <b>${d.perdidos.no_enviados}</b> no se enviaron a tiempo · <b>${d.perdidos.no_aplica}</b> marcados "ya no aplica".</p>` : ''}
   ${secciones || '<div class="empty" style="margin-top:12px;">🎉 Todos los clientes tienen su mensaje al día.</div>'}`;
 }
 async function viewInicioAlejandra(){
@@ -1602,7 +1603,7 @@ function aleTarjetaHtml(t, i){
     if(t.falta_vehiculo) boton = `<span class="badge rojo">Falta capturar el vehículo</span> <button class="btn small secondary" onclick="abrirFormEditarSiniestro(${t.id})">Capturar vehículo</button>`;
     else if(!t.telefono) boton = faltaTel;
     else boton = `<button class="btn" onclick="aleEnviarWhatsapp(${i})">📲 Enviar WhatsApp</button>`;
-    extra = `<button class="btn small ghost" onclick="aleYaAvisado(${i})">${t.tipo === 'aviso' ? 'Ya se lo había avisado' : 'Ya le escribí hoy'}</button>`;
+    extra = `<button class="btn small ghost" onclick="aleYaAvisado(${i})">${t.tipo === 'aviso' ? 'Ya se lo había avisado' : 'Ya le escribí hoy'}</button>${t.tipo === 'aviso' ? ` <button class="btn small ghost" onclick="aleNoAplica(${i})">Ya no aplica</button>` : ''}`;
   } else if(t.tipo === 'retraso'){
     boton = t.telefono ? `<button class="btn" onclick="aleAvisarRetraso(${i})">📲 Escribir al cliente</button>` : faltaTel;
   } else if(t.tipo === 'entrega'){
@@ -1668,6 +1669,17 @@ function aleYaAvisado(i){
       <button class="btn secondary" onclick="closeModal()">Cancelar</button>
       <button class="btn" onclick="aleConfirmarAviso(${i}, 'ya_avisado')">Sí, ya le avisé</button>
     </div>`);
+}
+// 29-dic-2026: "Ya no aplica", con motivo (mensaje atrasado o fuera de lugar).
+function modalNoAplica(accion){
+  showModal(`<h3 style="margin-top:0;">¿Por qué ya no aplica?</h3><p class="subtle" style="margin-top:0;">Sale de la lista y queda anotado; lo ve Roberto.</p>
+    <textarea id="na_motivo" rows="3" maxlength="300" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Ej. el cliente ya trajo su unidad y ya está en taller"></textarea>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="${accion}">Quitar de la lista</button></div>`);
+}
+const aleNoAplica = i => modalNoAplica(`guardarNoAplica('/api/inicio-alejandra/${ALE.tarjetas[i].id}/aviso', { codigo:'${ALE.tarjetas[i].codigo}', tipo:'aviso', modo:'no_aplica' })`);
+const pendienteNoAplica = id => modalNoAplica(`guardarNoAplica('/api/tareas/${id}/no-aplica', {})`);
+async function guardarNoAplica(ruta, datos){
+  try{ await api('POST', ruta, { ...datos, motivo: (document.getElementById('na_motivo') || {}).value || '' }); toast('Listo, ya no sale en la lista.', 'success'); closeModal(); render(); }catch(e){}
 }
 async function aleConfirmarAviso(i, modo){
   const t = ALE.tarjetas[i]; if(!t) return;
@@ -2223,7 +2235,8 @@ function filaPendiente(t, conNombre){
       ${conNombre ? `<span class="badge gris">${esc(t.responsable_nombre || 'Sin responsable')}</span>` : ''}
       ${fecha ? `<span class="badge ${t.vencida ? 'rojo' : 'azul'}">${t.vencida ? 'Venció' : 'Para'} el ${fecha}</span>` : ''}
       ${t.clase === 'seguimiento' ? `<span class="badge gris" title="Se cierra solo cuando la aseguradora autoriza">🔄 Se cierra solo</span>` : ''}
-      <span style="margin-left:auto;display:flex;gap:6px;">
+      <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">
+        ${t.admite_no_aplica ? `<button class="btn small ghost" onclick="pendienteNoAplica(${t.id})">Ya no aplica</button>` : ''}
         <button class="btn small${t.clase === 'seguimiento' ? '' : ' secondary'}" onclick="pendienteActualizar(${t.id})">📝 Actualizar</button>
         ${t.clase !== 'seguimiento' || ['admin','jefe'].includes(currentUser.rol) ? `<button class="btn small" style="background:#16a34a;" onclick="pendienteHecho(${t.id})">✅ Hecho</button>` : ''}
       </span>

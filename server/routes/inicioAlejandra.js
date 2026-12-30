@@ -22,9 +22,9 @@ router.get('/', requireAuth, requireRole(...ROLES), (req, res)=>{
 // Confirma que se le avisó al cliente (WhatsApp enviado o "ya se le había avisado").
 router.post('/:id/aviso', requireAuth, requireRole(...ROLES), (req, res)=>{
   try{
-    const { codigo, tipo, modo } = req.body || {};
+    const { codigo, tipo, modo, motivo } = req.body || {};
     if(!codigo) return res.status(400).json({ error:'Falta indicar qué aviso se envió.' });
-    res.status(201).json(inicio.registrarAviso(db, { siniestroId: Number(req.params.id), codigo: String(codigo), tipo, modo, usuario: req.session.user }));
+    res.status(201).json(inicio.registrarAviso(db, { siniestroId: Number(req.params.id), codigo: String(codigo), tipo, modo, motivo, usuario: req.session.user }));
   }catch(e){ responderError(res, e); }
 });
 

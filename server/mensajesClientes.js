@@ -65,7 +65,7 @@ function listar(db, ahora = new Date()){
 // Anota cuándo apareció cada mensaje pendiente y borra los que ya salieron. Lo llama el barrido de avisos (server/push.js).
 function vigilar(db, ahora = new Date()){
   asegurarTabla(db);
-  const { calcularInicioAlejandra } = require('./inicioAlejandra');
+  const IA = require('./inicioAlejandra'), { calcularInicioAlejandra } = IA;
   const actuales = calcularInicioAlejandra(db).tarjetas.filter(t => TIPOS_MENSAJE.includes(t.tipo));
   const ahoraSql = new Date(ahora).toISOString().replace('T', ' ').slice(0, 19);
   const claves = new Set();
@@ -78,9 +78,23 @@ function vigilar(db, ahora = new Date()){
   }
   const del = db.prepare('DELETE FROM mensajes_vigilancia WHERE siniestro_id=? AND tipo=? AND codigo=?');
   for(const v of db.prepare('SELECT * FROM mensajes_vigilancia').all()){
-    if(!claves.has(`${v.siniestro_id}|${v.tipo}|${v.codigo}`)) del.run(v.siniestro_id, v.tipo, v.codigo);
+    if(claves.has(`${v.siniestro_id}|${v.tipo}|${v.codigo}`)) continue;
+    del.run(v.siniestro_id, v.tipo, v.codigo);
+    // 29-dic-2026: salió de la lista sin enviarse porque la unidad ya avanzó -> queda anotado para que Roberto vea cuántos se van.
+    if(v.tipo !== 'aviso' || !v.codigo) continue;
+    const s = db.prepare('SELECT * FROM siniestros WHERE id = ? AND archivado = 0').get(v.siniestro_id);
+    if(!s || IA.yaSeAviso(db, s.id, v.codigo)) continue;
+    const avanzo = IA.codigoAvisoActual(db, s, hoyMX(ahora)) !== v.codigo || (v.codigo === '5.1' && IA.bienvenidaCaducada(s, hoyMX(ahora)));
+    if(avanzo) db.prepare(`INSERT INTO eventos_cliente (siniestro_id,direccion,canal,tipo_evento,mensaje,resultado) VALUES (?,'saliente','sistema',?,?,'no_enviado')`)
+      .run(s.id, 'no_enviado:' + v.codigo, 'No se envió a tiempo: la unidad ya avanzó y este mensaje dejó de aplicar.');
   }
   return claves.size;
+}
+
+// Mensajes que se fueron sin enviar este mes (para Roberto).
+function perdidosDelMes(db, ahora = new Date()){
+  const n = r => db.prepare(`SELECT COUNT(*) n FROM eventos_cliente WHERE resultado=? AND substr(datetime(creado_en,'-6 hours'),1,7)=?`).get(r, hoyMX(ahora).slice(0, 7)).n;
+  return { no_enviados: n('no_enviado'), no_aplica: n('no_aplica') };
 }
 
 const unidad = t => [t.vehiculo, t.placas, t.numero].filter(Boolean).join(' · ');
@@ -144,7 +158,7 @@ function riesgoEncuesta(db, s, ahora = new Date()){
   const prometida = String(s.fecha_entrega_prevista || '').slice(0, 10);
   if(prometida && prometida < hoy) r.push(`se le prometió para el ${prometida}`);
   try{
-    const enviados = db.prepare(`SELECT COUNT(*) n FROM eventos_cliente WHERE siniestro_id=? AND direccion='saliente' AND COALESCE(resultado,'') NOT IN ('linea_base')`).get(s.id).n
+    const enviados = db.prepare(`SELECT COUNT(*) n FROM eventos_cliente WHERE siniestro_id=? AND direccion='saliente' AND COALESCE(resultado,'') NOT IN ('linea_base','no_enviado','no_aplica')`).get(s.id).n
       + db.prepare(`SELECT COUNT(*) n FROM whatsapp_envios_manuales WHERE siniestro_id=? AND estado='enviado'`).get(s.id).n;
     if(enviados < 2) r.push('casi no se le mandaron avisos');
   }catch(e){}
@@ -170,5 +184,5 @@ function pushRiesgoRoberto(db, ahora = new Date()){
   return lista;
 }
 
-module.exports = { TIPOS_MENSAJE, ROLES_MENSAJES, HORAS_EQUIPO, HORAS_ROBERTO, DIAS_VENCIDO_ROBERTO, horasLaborales, asegurarTabla,
+module.exports = { perdidosDelMes, TIPOS_MENSAJE, ROLES_MENSAJES, HORAS_EQUIPO, HORAS_ROBERTO, DIAS_VENCIDO_ROBERTO, horasLaborales, asegurarTabla,
   listar, vigilar, pushEquipo, ESCALA_MENSAJES, pushRoberto, vencidosRoberto, riesgoEncuesta, pushRiesgoRoberto };

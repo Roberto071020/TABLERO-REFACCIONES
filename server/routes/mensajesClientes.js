@@ -8,7 +8,7 @@ const MC = require('../mensajesClientes');
 const router = express.Router();
 
 router.get('/', requireAuth, requireRole(...MC.ROLES_MENSAJES), (req, res) => {
-  try{ res.json(MC.listar(db)); }
+  try{ res.json({ ...MC.listar(db), ...(req.session.user.rol === 'admin' ? { perdidos: MC.perdidosDelMes(db) } : {}) }); }
   catch(e){ res.status(500).json({ error: e.message }); }
 });
 

@@ -3,6 +3,7 @@ const db = require('../db');
 const { requireAuth } = require('../auth');
 const { csvCell, csvTextForced, toLocal, verificarCorreosPendientes, archivarSiniestrosVencidos, sumarDiasHabiles, VENTANA_OPERATIVA_DESDE, aplicaVentanaOperativa, limiteRevisionGrua, esquemaSurtidoLabel, porcentajePiezasRecibidas, sincronizarPiezasPedidosExistentes, verificarReingreso90Porciento } = require('../utils');
 const { calcularPanoramaBeto } = require('../panoramaBeto');
+const { NO_ENTREGADA } = require('../entregadas'); // 30-dic-2026: lo ya entregado no sale en producción
 const { calcularReporteArranque } = require('../reporteArranque');
 const whatsappScheduler = require('../whatsappScheduler'); // punto 1 (quinta revisión): barrido programado independiente (whatsappFaseA.js ya no se llama directo aquí)
 const { calcularInicioAlejandra } = require('../inicioAlejandra');
@@ -190,16 +191,16 @@ router.get('/resumen', requireAuth, (req, res)=>{
   // Propuesta: panorama de Beto (6 tarjetas, pensado para celular con el mínimo de texto/toques).
   const betoReingresosSinRecibir = db.prepare(`SELECT COUNT(*) n FROM siniestros WHERE archivado=0 AND cita_fecha IS NOT NULL AND cita_fecha != '' AND cita_fecha < ? AND (fecha_admision IS NULL OR fecha_admision='')`).get(hoy).n;
   const manana = new Date(Date.now()+86400000).toISOString().slice(0,10);
-  const betoPorVencer = db.prepare(`SELECT COUNT(*) n FROM siniestros WHERE archivado=0 AND fecha_entrega_prevista IN (?,?) AND (estado_produccion IS NULL OR estado_produccion != 'terminado')`).get(hoy, manana).n;
-  const betoListasParaIniciar = db.prepare(`SELECT COUNT(*) n FROM siniestros WHERE archivado=0 AND (estado_produccion IS NULL OR estado_produccion='programado') AND estado_autorizacion IN ('autorizada','parcial')`).get().n;
+  const betoPorVencer = db.prepare(`SELECT COUNT(*) n FROM siniestros WHERE archivado=0 AND ${NO_ENTREGADA} AND fecha_entrega_prevista IN (?,?) AND (estado_produccion IS NULL OR estado_produccion != 'terminado')`).get(hoy, manana).n;
+  const betoListasParaIniciar = db.prepare(`SELECT COUNT(*) n FROM siniestros WHERE archivado=0 AND ${NO_ENTREGADA} AND (estado_produccion IS NULL OR estado_produccion='programado') AND estado_autorizacion IN ('autorizada','parcial')`).get().n;
   const haceSieteDias = new Date(Date.now()-7*86400000).toISOString().slice(0,10);
   const betoOtRapidasSinAsignar = db.prepare(`
     SELECT COUNT(*) n FROM ordenes_trabajo ot WHERE ot.creado_en >= ?
       AND (SELECT COUNT(*) FROM ot_operaciones o WHERE o.ot_id = ot.id) <= 2
       AND NOT EXISTS (SELECT 1 FROM ot_operaciones o WHERE o.ot_id = ot.id AND o.estado != 'programado')
   `).get(haceSieteDias).n;
-  const betoEnProcesoDesglose = db.prepare(`SELECT COALESCE(estado_produccion,'sin_iniciar') estado, COUNT(*) n FROM siniestros WHERE archivado=0 AND (estado_produccion IS NULL OR estado_produccion != 'terminado') AND estado_autorizacion IN ('autorizada','parcial') GROUP BY estado`).all();
-  const betoVencidas = db.prepare(`SELECT COUNT(*) n FROM siniestros WHERE archivado=0 AND fecha_entrega_prevista != '' AND fecha_entrega_prevista IS NOT NULL AND fecha_entrega_prevista < ? AND (estado_produccion IS NULL OR estado_produccion != 'terminado')`).get(hoy).n;
+  const betoEnProcesoDesglose = db.prepare(`SELECT COALESCE(estado_produccion,'sin_iniciar') estado, COUNT(*) n FROM siniestros WHERE archivado=0 AND ${NO_ENTREGADA} AND (estado_produccion IS NULL OR estado_produccion != 'terminado') AND estado_autorizacion IN ('autorizada','parcial') GROUP BY estado`).all();
+  const betoVencidas = db.prepare(`SELECT COUNT(*) n FROM siniestros WHERE archivado=0 AND ${NO_ENTREGADA} AND fecha_entrega_prevista != '' AND fecha_entrega_prevista IS NOT NULL AND fecha_entrega_prevista < ? AND (estado_produccion IS NULL OR estado_produccion != 'terminado')`).get(hoy).n;
 
   // Propuesta: 4 contadores nuevos para el panorama de Daniela (los otros 6 ya existían: pedidosNuevos,
   // piezasVencidas, sinProveedor, recibidosParciales, incidenciasAbiertas y cierresHoy = "recibidas hoy").
@@ -561,6 +562,7 @@ router.get('/bandeja-valuacion', requireAuth, (req, res)=>{
 // tienen estado_produccion='terminado', con el conteo de operaciones bloqueadas y retrabajos abiertos.
 router.get('/bandeja-produccion', requireAuth, (req, res)=>{
   const siniestros = db.prepare(`SELECT * FROM siniestros WHERE archivado = 0
+    AND ${NO_ENTREGADA}
     AND estado_autorizacion IN ('autorizada','parcial')
     AND (estado_produccion IS NULL OR estado_produccion != 'terminado')
     ORDER BY creado_en DESC`).all();
@@ -658,13 +660,13 @@ router.get('/pendientes-hoy', requireAuth, (req, res)=>{
     ORDER BY s.numero`).all();
 
   // VERDE — avanzando (misma etapa real de producción/entrega que ya usa Beto).
-  const enHojalateria = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND estado_produccion = 'en_laminado' ORDER BY numero`).all();
-  const enPintura = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND estado_produccion = 'pintura' ORDER BY numero`).all();
-  const enArmado = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND estado_produccion = 'armado' ORDER BY numero`).all();
+  const enHojalateria = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND ${NO_ENTREGADA} AND estado_produccion = 'en_laminado' ORDER BY numero`).all();
+  const enPintura = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND ${NO_ENTREGADA} AND estado_produccion = 'pintura' ORDER BY numero`).all();
+  const enArmado = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND ${NO_ENTREGADA} AND estado_produccion = 'armado' ORDER BY numero`).all();
   // Modificación 6: se agregan pulido y lavado como etapas propias (antes quedaban implícitas dentro de
   // "detallado y pulido" o no se distinguían), siguiendo el orden confirmado por Roberto.
-  const enPulido = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND estado_produccion = 'pulido' ORDER BY numero`).all();
-  const enLavado = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND estado_produccion = 'lavado' ORDER BY numero`).all();
+  const enPulido = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND ${NO_ENTREGADA} AND estado_produccion = 'pulido' ORDER BY numero`).all();
+  const enLavado = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND ${NO_ENTREGADA} AND estado_produccion = 'lavado' ORDER BY numero`).all();
   const listoParaEntrega = db.prepare(`SELECT id, numero, vehiculo, placas FROM siniestros WHERE archivado = 0 AND estado_entrega = 'cita_confirmada' ORDER BY numero`).all();
 
   res.json({

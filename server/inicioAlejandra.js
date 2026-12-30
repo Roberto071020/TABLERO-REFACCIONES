@@ -55,6 +55,17 @@ function siniestroParaAviso(s){
       && ['si','autosurtido'].includes(String(c.requiere_refacciones || '').toLowerCase())) c.piezas_autorizadas_cambio = 1;
   return c;
 }
+// 29-dic-2026. Orlando y Vanessa, por medio de Roberto: "no podemos mandar ahorita la bienvenida de un auto que está en
+// pintura o que ya se entregó o que está circulando pero el cliente lo llevó a revisión hace 3 semanas".
+// La bienvenida caduca: ya se valuó, autorizó, entró a taller o se entregó; ya se revisó y pasó el día; o van más de 3 días.
+const DIAS_BIENVENIDA = 3;
+function bienvenidaCaducada(s, hoy = hoyMX()){
+  if([s.valuacion_fecha_envio, s.estado_autorizacion, s.estado_produccion, s.fecha_entrega_real].some(v => !vacio(v))) return true;
+  const alta = new Date(Date.parse(String(s.creado_en || '').replace(' ', 'T') + 'Z') - 6 * 3600000);
+  const desde = fecha10(s.fecha_admision) || (Number.isNaN(alta.getTime()) ? hoy : alta.toISOString().slice(0, 10));
+  if(s.estado_revision_tecnica === 'revision_terminada' && desde < hoy) return true;
+  return (Date.parse(hoy) - Date.parse(desde)) / 86400000 > DIAS_BIENVENIDA;
+}
 function codigoAvisoActual(db, s0, hoy){
   const s = siniestroParaAviso(s0);
   const etapa = whatsappFaseA.etapaCicloPrincipalActual(db, s);
@@ -91,7 +102,7 @@ function yaSeAviso(db, siniestroId, codigo){
 // Último momento (UTC, 'YYYY-MM-DD HH:MM:SS') en que se le escribió al cliente, por cualquier vía registrada.
 function ultimoAvisoUTC(db, s){
   // La línea base no cuenta como aviso real: no se le escribió al cliente.
-  const a = db.prepare(`SELECT MAX(creado_en) m FROM eventos_cliente WHERE siniestro_id=? AND direccion='saliente' AND COALESCE(resultado,'') != 'linea_base'`).get(s.id).m;
+  const a = db.prepare(`SELECT MAX(creado_en) m FROM eventos_cliente WHERE siniestro_id=? AND direccion='saliente' AND COALESCE(resultado,'') NOT IN ('linea_base','no_enviado','no_aplica')`).get(s.id).m;
   const b = db.prepare(`SELECT MAX(confirmado_en) m FROM whatsapp_envios_manuales WHERE siniestro_id=? AND estado='enviado'`).get(s.id).m;
   const candidatos = [a, b].filter(Boolean).map(String).sort();
   return candidatos.length ? candidatos[candidatos.length - 1] : null;
@@ -217,7 +228,8 @@ function tarjetaDeUnidad(db, s, hoy, contexto){
   // 4) AVISAR AL CLIENTE (plantilla de la etapa actual, aún no enviada).
   const codigo = codigoAvisoActual(db, s, hoy);
   const sinLlegar = codigo === '5.1' && vacio(s.fecha_admision); // la bienvenida va cuando la unidad ya llegó.
-  if(codigo && !sinLlegar && !yaSeAviso(db, s.id, codigo)){
+  const caduca = codigo === '5.1' && bienvenidaCaducada(s, hoy); // 29-dic-2026
+  if(codigo && !sinLlegar && !caduca && !yaSeAviso(db, s.id, codigo)){
     const plantilla = whatsappFaseA.PLANTILLAS[codigo];
     return { ...base, tipo:'aviso', orden:4, color:'ambar', motivo: recordarEncuestaGnp(s, codigo) ? 'Pregúntale cómo le fue y recuérdale la encuesta de GNP' : QUE_AVISAR[codigo] || ('Avísale: ' + (plantilla ? plantilla.nombre.toLowerCase() : 'nuevo avance')), ...datosMensaje(s, codigo) };
   }
@@ -317,21 +329,27 @@ function calcularInicioAlejandra(db){
 
 // Al confirmar un aviso, cierra las tareas automáticas viejas que pedían exactamente ese aviso, para que
 // no queden pendientes duplicados en otras pantallas.
-const TAREAS_QUE_CIERRA = { '5.3':['autorizacion_resuelta'], '5.6':['autorizacion_resuelta'], '5.7':['autorizacion_resuelta'],
+const TAREAS_QUE_CIERRA = { '5.1':['alta_expediente'], '5.3':['autorizacion_resuelta'], '5.6':['autorizacion_resuelta'], '5.7':['autorizacion_resuelta'],
   '5.4':['refacciones_completas','autorizacion_resuelta'], '5.5':['refacciones_completas','autorizacion_resuelta'] };
 
-function registrarAviso(db, { siniestroId, codigo, tipo, modo, usuario }){
+function registrarAviso(db, { siniestroId, codigo, tipo, modo, motivo, usuario }){
   const s = db.prepare('SELECT * FROM siniestros WHERE id=?').get(siniestroId);
   if(!s) throw Object.assign(new Error('Unidad no encontrada.'), { status:404 });
   const esRetraso = codigo === 'retraso';
   if(!esRetraso && !whatsappFaseA.PLANTILLAS[codigo]) throw Object.assign(new Error('Mensaje no reconocido.'), { status:400 });
   const hoy = hoyMX();
   const tipoEvento = esRetraso ? 'aviso:retraso:' + hoy : (tipo === 'seguimiento' ? 'seguimiento:' : 'aviso:') + codigo;
-  const texto = esRetraso ? 'Se le avisó al cliente que la unidad todavía no está lista.'
+  // 29-dic-2026: "Ya no aplica", con motivo. No es para retrasos ni seguimientos: a ese cliente sí hay que escribirle.
+  motivo = String(motivo || '').trim().slice(0, 300);
+  if(modo === 'no_aplica'){
+    if(esRetraso || tipo === 'seguimiento') throw Object.assign(new Error('A este cliente sí hay que escribirle: no se puede quitar de la lista.'), { status:400 });
+    if(motivo.length < 5) throw Object.assign(new Error('Escribe por qué ya no aplica.'), { status:400 });
+  }
+  const texto = modo === 'no_aplica' ? 'Ya no aplica: ' + motivo : esRetraso ? 'Se le avisó al cliente que la unidad todavía no está lista.'
     : (modo === 'ya_avisado' ? 'Marcado como ya avisado (se le había avisado por otro medio).'
       : (bandeja.renderTexto(codigo, { nombre: s.cliente_nombre || '', vehiculo: s.vehiculo || '' }) || whatsappFaseA.PLANTILLAS[codigo].nombre));
   const info = db.prepare(`INSERT INTO eventos_cliente (siniestro_id,direccion,canal,tipo_evento,autor_id,mensaje,resultado) VALUES (?,?,?,?,?,?,?)`)
-    .run(s.id, 'saliente', 'whatsapp', tipoEvento, usuario ? usuario.id : null, texto, modo === 'ya_avisado' ? 'ya_avisado' : 'enviado');
+    .run(s.id, 'saliente', 'whatsapp', tipoEvento, usuario ? usuario.id : null, texto, ['ya_avisado', 'no_aplica'].includes(modo) ? modo : 'enviado');
   for(const disparador of (TAREAS_QUE_CIERRA[codigo] || [])){
     db.prepare(`UPDATE tareas SET estado='completada', completado_en=?, completado_por=? WHERE siniestro_id=? AND disparador=? AND estado IN ('pendiente','en_proceso')`)
       .run(new Date().toISOString(), usuario ? usuario.id : null, s.id, disparador);
@@ -367,5 +385,5 @@ function registrarLlegada(db, { siniestroId, usuario }){
   return { es_reingreso: esReingreso, fotos };
 }
 
-module.exports = { aplicarLineaBase, aplicarLineaBaseSiToca, MAX_SEGUIMIENTOS_DIA, DIAS_CITA_VIEJA, calcularInicioAlejandra, registrarAviso, registrarLlegada, fotosRecepcionHoy, codigoAvisoActual, hoyMX,
+module.exports = { bienvenidaCaducada, yaSeAviso, aplicarLineaBase, aplicarLineaBaseSiToca, MAX_SEGUIMIENTOS_DIA, DIAS_CITA_VIEJA, calcularInicioAlejandra, registrarAviso, registrarLlegada, fotosRecepcionHoy, codigoAvisoActual, hoyMX,
   FOTOS_MINIMAS_RECEPCION, DIAS_SEGUIMIENTO };

@@ -199,7 +199,7 @@ function pendientesExtraBeto(db, usuario, ahora = new Date()){
     lista.push({ clave:`fechas-dia-${hoy}`, tag:'fechas-dia', titulo:`📅 ${n} unidad${n === 1 ? '' : 'es'} sin fecha de entrega o vencida${n === 1 ? '' : 's'}`, cuerpo: partes.join(' · ').slice(0, 400) });
   }
   db.prepare(`SELECT id, numero, vehiculo, placas, COALESCE(reingreso_recibido_en, autosurtido_reingreso_en) AS en FROM siniestros
-    WHERE archivado = 0 AND (estado_produccion IS NULL OR estado_produccion != 'terminado')
+    WHERE archivado = 0 AND ${require('./entregadas').NO_ENTREGADA} AND (estado_produccion IS NULL OR estado_produccion != 'terminado')
       AND replace(substr(COALESCE(reingreso_recibido_en, autosurtido_reingreso_en, ''),1,19),'T',' ') >= ${RECIENTE}`).all()
     .forEach(x => lista.push({ clave:`reingreso-${x.id}-${String(x.en).slice(0, 10)}`, titulo:'🚗 Unidad de regreso en el taller', cuerpo:`${u(x)}: ya reingresó, asígnala.` }));
   try{

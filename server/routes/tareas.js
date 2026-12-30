@@ -23,7 +23,7 @@ router.get('/', requireAuth, (req, res)=>{
 // 9-dic-2026. Roberto: "todo lo pendiente se le debe recordar diario a la persona responsable mediante el tablero".
 // /mias = lo pendiente de quien entra (sale hasta arriba de su inicio con botón "Hecho");
 // /equipo = todo lo pendiente de todos, por persona (solo Roberto: admin/jefe).
-const SQL_PENDIENTES = `SELECT t.id, t.siniestro_id, t.descripcion, t.fecha_limite, t.estado, t.creado_en, t.responsable_id,
+const SQL_PENDIENTES = `SELECT t.id, t.siniestro_id, t.tipo, t.disparador, t.descripcion, t.fecha_limite, t.estado, t.creado_en, t.responsable_id,
     u.nombre AS responsable_nombre, u.rol AS responsable_rol, s.numero, s.vehiculo, s.placas, s.aseguradora,
     CASE WHEN COALESCE(t.fecha_limite,'') != '' AND substr(t.fecha_limite,1,10) < date('now','-6 hours') THEN 1 ELSE 0 END AS vencida
   FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id LEFT JOIN siniestros s ON s.id = t.siniestro_id
@@ -32,7 +32,7 @@ const ORDEN_PENDIENTES = ` ORDER BY vencida DESC, (t.fecha_limite IS NULL OR t.f
 // 10-dic-2026: cada renglón trae su clase (seguimiento no se cierra a mano) y la última actualización escrita.
 function conDetalle(filas){
   const nota = db.prepare('SELECT texto, usuario_nombre, creado_en FROM tareas_notas WHERE tarea_id = ? ORDER BY id DESC LIMIT 1');
-  return filas.map(t => ({ ...t, clase: TA.claseTarea(t), ultima_nota: nota.get(t.id) || null }));
+  return filas.map(t => ({ ...t, clase: TA.claseTarea(t), admite_no_aplica: TA.admiteNoAplica(t), ultima_nota: nota.get(t.id) || null }));
 }
 router.get('/mias', requireAuth, (req, res)=>{
   try{ TA.revisarCierres(db); }catch(e){ console.error('[tareas] cierres', e && e.message); }
@@ -74,10 +74,32 @@ router.post('/:id/hecho', requireAuth, (req, res)=>{
   if(comentario.length < 5) return res.status(400).json({ error:'Escribe qué hiciste (lo ve Roberto).' });
   if(TA.claseTarea(t) === 'seguimiento' && !jefe) return res.status(400).json({ error:'Los seguimientos no se cierran a mano: usa "Actualizar". Se cierran solos cuando la aseguradora autoriza.' });
   const falta = noSePuedeCerrar(t, req); if(falta) return res.status(409).json(falta);
+  marcarBienvenida(t, 'ya_avisado', '', yo); // 29-dic-2026
   db.prepare(`UPDATE tareas SET estado='completada', completado_en=?, completado_por=?, comentario_cierre=? WHERE id=?`).run(new Date().toISOString(), yo.id, comentario, t.id);
   registrarAuditoria(db, { entidad_tipo:'tarea', entidad_id:t.id, accion:'hecho', campo:'estado', valor_anterior:t.estado, valor_nuevo:'completada: ' + comentario, usuario:yo });
   res.json({ ok:true });
 });
+// 29-dic-2026: "Ya no aplica" (solo mensajes a clientes, con motivo). Roberto lo ve en "Hechos hoy".
+router.post('/:id/no-aplica', requireAuth, (req, res)=>{
+  const t = db.prepare('SELECT t.*, u.rol AS responsable_rol FROM tareas t LEFT JOIN usuarios u ON u.id = t.responsable_id WHERE t.id = ?').get(req.params.id);
+  if(!t) return res.status(404).json({ error:'Pendiente no encontrado.' });
+  const yo = req.session.user;
+  if(!['admin','jefe'].includes(yo.rol) && t.responsable_id !== yo.id) return res.status(403).json({ error:'Este pendiente no es tuyo.' });
+  if(!['pendiente','en_proceso'].includes(t.estado)) return res.status(400).json({ error:'Ya estaba cerrado.' });
+  if(!TA.admiteNoAplica(t)) return res.status(400).json({ error:'Este pendiente sí hay que hacerlo. Si no se ha podido, usa "Actualizar".' });
+  const motivo = String((req.body || {}).motivo || '').trim().slice(0, 300);
+  if(motivo.length < 5) return res.status(400).json({ error:'Escribe por qué ya no aplica.' });
+  marcarBienvenida(t, 'no_aplica', motivo, yo);
+  db.prepare(`UPDATE tareas SET estado='completada', completado_en=?, completado_por=?, comentario_cierre=? WHERE id=?`).run(new Date().toISOString(), yo.id, '🚫 Ya no aplica: ' + motivo, t.id);
+  registrarAuditoria(db, { entidad_tipo:'tarea', entidad_id:t.id, accion:'no_aplica', campo:'estado', valor_anterior:t.estado, valor_nuevo:'ya no aplica: ' + motivo, usuario:yo });
+  res.json({ ok:true });
+});
+// La bienvenida cerrada en Mis pendientes también sale de Mensajes a clientes.
+function marcarBienvenida(t, modo, motivo, usuario){
+  if(t.disparador !== 'alta_expediente') return;
+  const IA = require('../inicioAlejandra');
+  if(!IA.yaSeAviso(db, t.siniestro_id, '5.1')) IA.registrarAviso(db, { siniestroId: t.siniestro_id, codigo:'5.1', tipo:'aviso', modo, motivo, usuario });
+}
 // "Actualizar" un seguimiento: qué dijo la aseguradora; pasa al siguiente día hábil (o a la fecha que pongan).
 router.post('/:id/actualizar', requireAuth, (req, res)=>{
   const t = db.prepare('SELECT * FROM tareas WHERE id = ?').get(req.params.id);

@@ -2,11 +2,13 @@
 // también el "Reporte de arranque del día" (server/reporteArranque.js) sin duplicar la lógica de prioridades.
 // La ruta GET /api/reportes/panorama-beto regresa exactamente lo mismo que antes.
 const { porcentajePiezasRecibidas } = require('./utils');
+const { NO_ENTREGADA } = require('./entregadas');
 
 function calcularPanoramaBeto(db){
   const hoy = new Date().toISOString().slice(0,10);
   const manana = new Date(Date.now()+86400000).toISOString().slice(0,10);
-  const siniestros = db.prepare(`SELECT * FROM siniestros WHERE archivado=0 AND estado_autorizacion IN ('autorizada','parcial')
+  // 30-dic-2026: lo ya entregado no sale (ver server/entregadas.js).
+  const siniestros = db.prepare(`SELECT * FROM siniestros WHERE archivado=0 AND ${NO_ENTREGADA} AND estado_autorizacion IN ('autorizada','parcial')
     AND (estado_produccion IS NULL OR estado_produccion != 'terminado') ORDER BY creado_en DESC`).all();
 
   const out = siniestros.map(s=>{
