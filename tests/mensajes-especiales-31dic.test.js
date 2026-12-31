@@ -96,3 +96,13 @@ test('ESP-6: la vigilancia no anota como perdidos los mensajes 7.x', () => {
   db.prepare("UPDATE siniestros SET cita_fecha='' WHERE id=?").run(a); MC.vigilar(db);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM eventos_cliente WHERE siniestro_id=? AND resultado='no_enviado'").get(a).n, 0);
 });
+test('ESP-7: el pago de daños sale siempre, aunque ya se llenó el máximo de seguimientos del día', async () => {
+  for(let i = 0; i < 14; i++){ const x = unidad({ ...autorizada }); ev(x, 'aviso:5.3', 9); }
+  const a = unidad({ ...autorizada, tipo_reparacion:'PDD' });
+  const lista = IA.calcularInicioAlejandra(db).tarjetas.filter(t => t.tipo === 'seguimiento');
+  assert.ok(lista.some(t => t.id === a));
+  const normales = () => IA.calcularInicioAlejandra(db).tarjetas.filter(t => t.tipo === 'seguimiento' && t.codigo !== '7.3').length;
+  const antes = normales(); assert.ok(antes <= 10);
+  assert.equal((await req('POST', `/api/inicio-alejandra/${a}/aviso`, { codigo:'7.3', tipo:'seguimiento', modo:'whatsapp' })).status, 201);
+  assert.equal(normales(), antes, 'mandarlo no le quita lugar a los demás');
+});

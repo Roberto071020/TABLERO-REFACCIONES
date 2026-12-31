@@ -326,12 +326,13 @@ function calcularInicioAlejandra(db){
     return 0;
   });
   // Seguimiento: máximo 10 al día (ya vienen ordenados de más a menos días sin aviso).
-  const hechosHoy = db.prepare(`SELECT COUNT(*) n FROM eventos_cliente WHERE tipo_evento LIKE 'seguimiento:%'
+  const hechosHoy = db.prepare(`SELECT COUNT(*) n FROM eventos_cliente WHERE tipo_evento LIKE 'seguimiento:%' AND tipo_evento != 'seguimiento:7.3'
     AND COALESCE(resultado,'') != 'linea_base' AND substr(datetime(creado_en,'-6 hours'),1,10)=?`).get(hoy).n;
   const cupo = Math.max(0, MAX_SEGUIMIENTOS_DIA - hechosHoy);
   const seguimientosPendientes = tarjetas.filter(t => t.tipo === 'seguimiento').length;
   let dejados = 0;
-  const visibles = tarjetas.filter(t => t.tipo !== 'seguimiento' || (dejados++ < cupo));
+  // 31-dic-2026 (Roberto: "Si"): los de pago de daños (7.3) salen siempre, sin contar para el máximo de 10 al día.
+  const visibles = tarjetas.filter(t => t.tipo !== 'seguimiento' || t.codigo === '7.3' || (dejados++ < cupo));
   const numeros = {
     entregas: visibles.filter(t => t.tipo === 'entrega' || t.tipo === 'retraso').length,
     citas: visibles.filter(t => t.tipo === 'cita').length,
