@@ -1540,7 +1540,10 @@ async function viewMensajesClientes(){
     Toca <b>Enviar WhatsApp</b>: se abre con el mensaje ya escrito, solo dale enviar y confirma aquí. Si pasan 2 horas sin enviarse les llega un aviso a Vane, Ale y Dani; a las 4 horas le llega a Roberto.</p>
   ${atrasados ? `<div class="section" style="margin:8px 0;padding:10px;border-left:4px solid #dc2626;">⚠️ <b>${atrasados} mensaje${atrasados === 1 ? '' : 's'} con más de 2 horas sin enviarse.</b> Empieza por esos.</div>` : ''}
   ${d.perdidos && (d.perdidos.no_enviados || d.perdidos.no_aplica) ? `<p class="subtle" style="margin:6px 0;">Este mes: <b>${d.perdidos.no_enviados}</b> no se enviaron a tiempo · <b>${d.perdidos.no_aplica}</b> marcados "ya no aplica".</p>` : ''}
-  ${secciones || '<div class="empty" style="margin-top:12px;">🎉 Todos los clientes tienen su mensaje al día.</div>'}`;
+  ${secciones || '<div class="empty" style="margin-top:12px;">🎉 Todos los clientes tienen su mensaje al día.</div>'}
+  ${(d.pausadas || []).length ? `<details style="margin-top:18px;"><summary style="cursor:pointer;font-weight:700;">🔕 No mandar por ahora (${d.pausadas.length})</summary>${d.pausadas.map(p => `<div class="section" style="margin:8px 0;padding:12px;">
+    <b>${esc(p.vehiculo || p.numero)}</b> <span class="subtle">(${esc(p.numero)})${p.cliente_nombre ? ' · ' + esc(p.cliente_nombre) : ''}</span><div style="margin:4px 0;">${esc(p.motivo)}</div>
+    <div class="subtle" style="font-size:13px;margin-bottom:6px;">Regresa a la lista el ${fechaDMA(p.hasta)}${p.por ? ' · ' + esc(p.por) : ''}</div><button class="btn small secondary" onclick="msgReanudar(${p.id})">Volver a avisarle ya</button></div>`).join('')}</details>` : ''}`;
 }
 async function viewInicioAlejandra(){
   // 4-dic-2026 (Pits Boca, Roberto: "tú revisas los daños y tomas las fotos ... y Melany arma el expediente y me lo manda
@@ -1609,7 +1612,7 @@ function aleTarjetaHtml(t, i){
     if(t.falta_vehiculo) boton = `<span class="badge rojo">Falta capturar el vehículo</span> <button class="btn small secondary" onclick="abrirFormEditarSiniestro(${t.id})">Capturar vehículo</button>`;
     else if(!t.telefono) boton = faltaTel;
     else boton = `<button class="btn" onclick="aleEnviarWhatsapp(${i})">📲 Enviar WhatsApp</button>`;
-    extra = `<button class="btn small ghost" onclick="aleYaAvisado(${i})">${t.tipo === 'aviso' ? 'Ya se lo había avisado' : 'Ya le escribí hoy'}</button>${t.tipo === 'aviso' ? ` <button class="btn small ghost" onclick="aleNoAplica(${i})">Ya no aplica</button>` : ''}`;
+    extra = `<button class="btn small ghost" onclick="aleYaAvisado(${i})">${t.tipo === 'aviso' ? 'Ya se lo había avisado' : 'Ya le escribí hoy'}</button>${t.tipo === 'aviso' ? ` <button class="btn small ghost" onclick="aleNoAplica(${i})">Ya no aplica</button>` : ''} <button class="btn small ghost" onclick="msgPausar(${t.id})">🔕 No mandar</button>`;
   } else if(t.tipo === 'retraso'){
     boton = t.telefono ? `<button class="btn" onclick="aleAvisarRetraso(${i})">📲 Escribir al cliente</button>` : faltaTel;
   } else if(t.tipo === 'entrega'){
@@ -1647,14 +1650,37 @@ function aleTarjetaHtml(t, i){
     ${sub || UBICACIONES[t.id] ? `<div class="subtle" style="margin:2px 0 6px;">${[etiquetaUbicacion(t.id), sub].filter(Boolean).join(' · ')}</div>` : ''}
     ${t.volante && t.tipo !== 'volante' ? `<div style="margin-bottom:6px;"><span class="badge azul" title="${esc(VOLANTE_EXPLICACION)}">📄 Alta por volante · datos por confirmar</span></div>` : ''}
     <div style="margin-bottom:10px;"><span class="badge ${t.color || 'gris'}" style="white-space:normal;">${esc(t.motivo || '')}</span></div>
+    ${t.telefono_repetido ? `<div style="margin-bottom:10px;"><span class="badge rojo" style="white-space:normal;">☎️ Mismo teléfono que ${esc(txtTelRepetido(t.telefono_repetido))}. Confirma de quién es antes de escribir</span> <button class="btn small secondary" onclick="abrirFormEditarSiniestro(${t.id})">Corregir</button></div>` : ''}
     ${t.falta_deducible ? `<div style="margin-bottom:10px;"><span class="badge ambar" style="white-space:normal;">💰 Lleva deducible: que lo pague antes de la entrega</span> <button class="btn small secondary" onclick="deducibleConfirmar(${t.id})">Ya pagó</button></div>` : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${boton} ${extra}</div>
   </div>`;
 }
 
 /* ---------- Avisar al cliente / seguimiento ---------- */
-function aleEnviarWhatsapp(i){
+// 31-dic-2026. Orlando: "NOS RESERVAMOS EL MENSAJE" y una unidad traía el teléfono de otra clienta (ver server/mensajesEspeciales.js).
+const txtTelRepetido = l => l.slice(0, 2).map(x => [x.vehiculo || x.numero, x.cliente_nombre].filter(Boolean).join(' de ')).join(' y ') + (l.length > 2 ? ` y ${l.length - 2} más` : '');
+async function avisarTelRepetido(id, telefono, nombre){
+  try{ const d = await api('POST', '/api/mensajes-clientes/telefono', { id, telefono, nombre }, { silent:true });
+    if(d.repetido.length) toast(`⚠️ Ese teléfono también está en ${txtTelRepetido(d.repetido)}. Revisa que sea el correcto.`, 'error'); }catch(e){}
+}
+const diaMas = n => { const d = new Date(hoyLocalISO() + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+function msgPausar(id){
+  showModal(`<h3 style="margin-top:0;">🔕 No mandarle mensajes por ahora</h3>
+    <div class="field"><label>¿Por qué?</label><textarea id="mp_motivo" rows="2" maxlength="300" style="width:100%;box-sizing:border-box;font-size:16px;" placeholder="Ej. va a traer su unidad por la garantía del faro"></textarea></div>
+    <div class="field"><label>¿Qué día se le vuelve a avisar?</label><input id="mp_hasta" type="date" min="${diaMas(1)}" max="${diaMas(30)}" value="${diaMas(7)}"></div>
+    <p class="subtle" style="font-size:13px;">Ese día regresa solo a la lista. Si se pasa su fecha de entrega o ya está lista, sí hay que avisarle.</p>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" onclick="msgGuardarPausa(${id})">Guardar</button></div>`);
+}
+async function msgGuardarPausa(id){
+  const v = x => (document.getElementById(x) || {}).value || '';
+  try{ await api('POST', `/api/mensajes-clientes/${id}/pausa`, { motivo: v('mp_motivo'), hasta: v('mp_hasta') }); toast('Listo, regresa a la lista ese día.', 'success'); closeModal(); render(); }catch(e){}
+}
+async function msgReanudar(id){ try{ await api('POST', `/api/mensajes-clientes/${id}/reanudar`, {}); toast('Ya se le puede volver a escribir.', 'success'); render(); }catch(e){} }
+function aleEnviarWhatsapp(i, confirmado){
   const t = ALE.tarjetas[i]; if(!t) return;
+  if(t.telefono_repetido && !confirmado) return showModal(`<h3 style="margin-top:0;">☎️ ¿Es el teléfono correcto?</h3>
+    <p>El <b>${esc(t.telefono)}</b> también está en <b>${esc(txtTelRepetido(t.telefono_repetido))}</b>. El mensaje es para <b>${esc(t.cliente_nombre || 'el cliente')}</b>, ${esc(t.vehiculo || t.numero)}.</p>
+    <div class="modal-actions"><button class="btn secondary" onclick="closeModal();abrirFormEditarSiniestro(${t.id})">Corregirlo</button><button class="btn" onclick="aleEnviarWhatsapp(${i}, true)">Sí es, enviar</button></div>`);
   window.open(linkWhatsapp(t.telefono, t.texto), '_blank'); // en el mismo toque, para que el celular no lo bloquee
   showModal(`
     <h3>¿Le enviaste el mensaje?</h3>
@@ -1763,7 +1789,7 @@ async function aleGuardarTelefono(id){
   const el = document.getElementById('aleTel' + id);
   const tel = String(el && el.value || '').replace(/\D/g, '').slice(-10);
   if(tel.length !== 10) return toast('Escribe el teléfono a 10 dígitos.', 'error');
-  try{ await api('PATCH', '/api/siniestros/' + id, { cliente_telefono: tel }); toast('Listo: ya le puedes mandar su aviso.', 'success'); render(); }catch(e){}
+  try{ await api('PATCH', '/api/siniestros/' + id, { cliente_telefono: tel }); toast('Listo: ya le puedes mandar su aviso.', 'success'); render(); avisarTelRepetido(id, tel, (((ALE && ALE.tarjetas) || []).find(t => t.id === id) || {}).cliente_nombre); }catch(e){}
 }
 async function aleRecibir(id){
   try{
@@ -7039,6 +7065,7 @@ async function guardarExpediente(){
   if(!numero) numero = 'EXP-' + Date.now().toString(36).toUpperCase();
   const fotosRecepcionPre = Array.from((document.getElementById('fx_fotos_recepcion') || {}).files || []); // antes de que el aviso de volante cierre el formulario
   let s;
+  avisarTelRepetido(0, cliente_telefono, cliente_nombre); // 31-dic-2026
   try{
     s = await crearSiniestroRevisandoVolante({ // 19-nov-2026: revisa coincidencia con unidades por volante
       numero, cliente_nombre, cliente_telefono, cliente_correo,
@@ -7655,6 +7682,7 @@ async function guardarEdicionSiniestro(id){
     await api('PATCH','/api/siniestros/'+id, payload);
     toast('Siniestro actualizado.', 'success');
     closeModal(); render();
+    if(payload.cliente_telefono) avisarTelRepetido(id, payload.cliente_telefono, payload.cliente_nombre); // 31-dic-2026
   }catch(e){
     // El toast de error ya lo mostró api(); si es un número duplicado, se deja el formulario abierto
     // para que se corrija -- no se navega a ningún lado (a diferencia del alta, aquí no hay un siniestro

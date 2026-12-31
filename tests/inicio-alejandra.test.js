@@ -255,7 +255,8 @@ test('ALE-16: línea base -- lo pendiente de avisar se da por avisado y solo apa
   assert.equal(r.status, 200); assert.ok(r.data.marcados >= 2);
   await login(...ALEJANDRA);
   let d = await inicio();
-  assert.equal(d.numeros.avisos, 0, 'después de la línea base no queda nada por avisar');
+  // 31-dic-2026: confirmar una cita próxima (7.2) no es un aviso de etapa; la línea base no lo da por hecho.
+  assert.equal(d.tarjetas.filter(t => t.tipo === 'aviso' && !String(t.codigo).startsWith('7.')).length, 0, 'después de la línea base no queda nada por avisar');
   assert.ok(!de(d, a).length);
   assert.equal(de(d, b)[0].tipo, 'entrega', 'la lista sigue apareciendo para entregar');
   // La línea base NO cuenta como aviso real para el seguimiento.

@@ -81,7 +81,7 @@ function vigilar(db, ahora = new Date()){
     if(claves.has(`${v.siniestro_id}|${v.tipo}|${v.codigo}`)) continue;
     del.run(v.siniestro_id, v.tipo, v.codigo);
     // 29-dic-2026: salió de la lista sin enviarse porque la unidad ya avanzó -> queda anotado para que Roberto vea cuántos se van.
-    if(v.tipo !== 'aviso' || !v.codigo) continue;
+    if(v.tipo !== 'aviso' || !v.codigo || v.codigo.startsWith('7.')) continue; // 31-dic-2026: los 7.x no son etapas
     const s = db.prepare('SELECT * FROM siniestros WHERE id = ? AND archivado = 0').get(v.siniestro_id);
     if(!s || IA.yaSeAviso(db, s.id, v.codigo)) continue;
     const avanzo = IA.codigoAvisoActual(db, s, hoyMX(ahora)) !== v.codigo || (v.codigo === '5.1' && IA.bienvenidaCaducada(s, hoyMX(ahora)));

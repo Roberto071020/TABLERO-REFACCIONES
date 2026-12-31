@@ -14,6 +14,7 @@
 // que ya usaba el contador de "+3 días". Un envío confirmado en la bandeja de WhatsApp también cuenta.
 const whatsappFaseA = require('./whatsappFaseA');
 const bandeja = require('./whatsappBandejaManual');
+const ME = require('./mensajesEspeciales'); // 31-dic-2026: deducible, cita, pago de daños, pausa y teléfono repetido
 
 const DIAS_SEGUIMIENTO = 3;
 // Ajustes del 6-nov-2026 (Roberto, tras ver la pantalla con datos reales: 168 por avisar y 109 seguimientos):
@@ -128,6 +129,11 @@ function datosMensaje(s, codigo){
   };
 }
 
+function datosEspeciales(db, s, codigo){
+  const tel = whatsappFaseA.normalizarTelefonoMX(s.cliente_telefono);
+  return { codigo, plantilla_nombre: ME.PLANTILLAS[codigo].nombre, texto: ME.texto(db, s, codigo), falta_vehiculo:false, telefono: tel.valido ? tel.local : null };
+}
+
 // Qué avisarle, dicho en palabras de Alejandra (no el nombre técnico de la plantilla).
 const QUE_AVISAR = { '5.1':'Mándale la bienvenida', '5.2':'Avísale que su presupuesto ya se envió a la aseguradora',
   '5.3':'Avísale que ya autorizaron y estamos consiguiendo las piezas', '5.4':'Avísale que ya llegaron sus piezas y hay que agendar su regreso',
@@ -225,11 +231,17 @@ function tarjetaDeUnidad(db, s, hoy, contexto){
       motivo: String(tareaReingreso.descripcion || 'Ya llegó el 90% de las piezas: agenda la cita de reingreso.').replace(/^Ya se recibió/, 'Ya llegó') };
   }
 
+  // 31-dic-2026 (revisión de Orlando, aprobada por Roberto): "No mandar" con fecha, confirmar cita y pago de daños.
+  if(ME.enPausa(s, hoy)) return null;
+  const especial = ME.antesDelAviso(db, s, hoy);
+  if(especial === null) return null;
+  if(especial) return { ...base, ...especial, ...datosEspeciales(db, s, especial.codigo) };
+
   // 4) AVISAR AL CLIENTE (plantilla de la etapa actual, aún no enviada).
   const codigo = codigoAvisoActual(db, s, hoy);
   const sinLlegar = codigo === '5.1' && vacio(s.fecha_admision); // la bienvenida va cuando la unidad ya llegó.
   const caduca = codigo === '5.1' && bienvenidaCaducada(s, hoy); // 29-dic-2026
-  if(codigo && !sinLlegar && !caduca && !yaSeAviso(db, s.id, codigo)){
+  if(codigo && !sinLlegar && !caduca && !ME.avisoFueraDeLugar(s, codigo, hoy) && !yaSeAviso(db, s.id, codigo)){
     const plantilla = whatsappFaseA.PLANTILLAS[codigo];
     return { ...base, tipo:'aviso', orden:4, color:'ambar', motivo: recordarEncuestaGnp(s, codigo) ? 'Pregúntale cómo le fue y recuérdale la encuesta de GNP' : QUE_AVISAR[codigo] || ('Avísale: ' + (plantilla ? plantilla.nombre.toLowerCase() : 'nuevo avance')), ...datosMensaje(s, codigo) };
   }
@@ -241,8 +253,10 @@ function tarjetaDeUnidad(db, s, hoy, contexto){
       const ultimo = ultimoAvisoUTC(db, s) || (vacio(s.fecha_admision) ? s.creado_en : fecha10(s.fecha_admision) + ' 12:00:00');
       const dias = ultimo ? (Date.now() - Date.parse(String(ultimo).replace(' ', 'T') + 'Z')) / 86400000 : 0;
       if(dias > DIAS_SEGUIMIENTO){
+        const cod = ME.codigoSeguimiento(db, s, continuidad); // 31-dic-2026
         return { ...base, tipo:'seguimiento', orden:5, color:'gris', dias_sin_aviso: Math.floor(dias),
-          motivo: `${Math.floor(dias)} días sin avisarle nada`, ...datosMensaje(s, continuidad) };
+          motivo: `${Math.floor(dias)} días sin avisarle nada` + (cod === '7.1' ? ': pídele el comprobante de su deducible' : ''),
+          ...(cod === '7.1' ? datosEspeciales(db, s, cod) : datosMensaje(s, cod)) };
       }
     }
   }
@@ -276,6 +290,7 @@ function aplicarLineaBaseSiToca(db){
 }
 
 function calcularInicioAlejandra(db){
+  ME.asegurar(db);
   try{ aplicarLineaBaseSiToca(db); }catch(e){ /* nunca debe impedir ver la pantalla */ }
   const hoy = hoyMX();
   const tareasReingreso = new Map();
@@ -285,9 +300,14 @@ function calcularInicioAlejandra(db){
   const activos = db.prepare(`SELECT * FROM siniestros WHERE archivado=0 AND estatus_general != 'Cerrado'`).all();
   const vales = require('./valesPendientes').pendientesPorUnidad(db); // 18-nov-2026
   const tarjetas = [];
+  const telefonos = ME.indiceTelefonos(activos); // 31-dic-2026
   for(const s of activos){
     try{
       const t = tarjetaDeUnidad(db, s, hoy, { tareasReingreso, vales });
+      if(t && t.telefono){
+        const rep = ME.repetidoEn(telefonos, { id:s.id, telefono:s.cliente_telefono, nombre:s.cliente_nombre });
+        if(rep.length) t.telefono_repetido = rep;
+      }
       if(t) tarjetas.push(t);
     }catch(e){ /* una unidad con datos raros no debe tumbar la pantalla completa */ }
   }
@@ -336,9 +356,10 @@ function registrarAviso(db, { siniestroId, codigo, tipo, modo, motivo, usuario }
   const s = db.prepare('SELECT * FROM siniestros WHERE id=?').get(siniestroId);
   if(!s) throw Object.assign(new Error('Unidad no encontrada.'), { status:404 });
   const esRetraso = codigo === 'retraso';
-  if(!esRetraso && !whatsappFaseA.PLANTILLAS[codigo]) throw Object.assign(new Error('Mensaje no reconocido.'), { status:400 });
+  const especial = ME.PLANTILLAS[codigo]; // 31-dic-2026
+  if(!esRetraso && !especial && !whatsappFaseA.PLANTILLAS[codigo]) throw Object.assign(new Error('Mensaje no reconocido.'), { status:400 });
   const hoy = hoyMX();
-  const tipoEvento = esRetraso ? 'aviso:retraso:' + hoy : (tipo === 'seguimiento' ? 'seguimiento:' : 'aviso:') + codigo;
+  const tipoEvento = esRetraso ? 'aviso:retraso:' + hoy : (tipo === 'seguimiento' ? 'seguimiento:' : 'aviso:') + codigo + (codigo === '7.2' ? ':' + fecha10(s.cita_fecha) : '');
   // 29-dic-2026: "Ya no aplica", con motivo. No es para retrasos ni seguimientos: a ese cliente sí hay que escribirle.
   motivo = String(motivo || '').trim().slice(0, 300);
   if(modo === 'no_aplica'){
@@ -347,7 +368,7 @@ function registrarAviso(db, { siniestroId, codigo, tipo, modo, motivo, usuario }
   }
   const texto = modo === 'no_aplica' ? 'Ya no aplica: ' + motivo : esRetraso ? 'Se le avisó al cliente que la unidad todavía no está lista.'
     : (modo === 'ya_avisado' ? 'Marcado como ya avisado (se le había avisado por otro medio).'
-      : (bandeja.renderTexto(codigo, { nombre: s.cliente_nombre || '', vehiculo: s.vehiculo || '' }) || whatsappFaseA.PLANTILLAS[codigo].nombre));
+      : especial ? ME.texto(db, s, codigo) : (bandeja.renderTexto(codigo, { nombre: s.cliente_nombre || '', vehiculo: s.vehiculo || '' }) || whatsappFaseA.PLANTILLAS[codigo].nombre));
   const info = db.prepare(`INSERT INTO eventos_cliente (siniestro_id,direccion,canal,tipo_evento,autor_id,mensaje,resultado) VALUES (?,?,?,?,?,?,?)`)
     .run(s.id, 'saliente', 'whatsapp', tipoEvento, usuario ? usuario.id : null, texto, ['ya_avisado', 'no_aplica'].includes(modo) ? modo : 'enviado');
   for(const disparador of (TAREAS_QUE_CIERRA[codigo] || [])){
