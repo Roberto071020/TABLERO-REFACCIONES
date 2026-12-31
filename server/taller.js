@@ -21,6 +21,10 @@ const TALLERES = {
     rolesExentosEntrada: ['admin', 'jefe'],
     mensajes: null,          // escala de siempre: Vanessa, Dani, Ale (server/mensajesClientes.js)
     responsables: {},        // el usuario de cada rol, tal cual
+    // 31-dic-2026. Roberto: "en SC no vamos a trabajar el sábado 2 y ya se les descontó en su pago de esta semana por lo que
+    // empezamos a contabilizar a partir del próximo lunes". cierres = días que el taller cierra sin ser festivo oficial.
+    cierres: { '2027-01-02': 'Taller cerrado' },
+    conteoAsistenciaDesde: '2027-01-04',
     esSC: true
   },
   // 2-dic-2026. Roberto: "De GNP solo reciben los terceros" (en el sistema se registran como GNP).

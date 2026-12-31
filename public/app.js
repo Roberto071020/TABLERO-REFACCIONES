@@ -793,7 +793,7 @@ function seccionEntradasHoy(a){
       ontoggle="try{ localStorage.setItem('sc_entradas_abiertas', this.open ? '1' : '0'); }catch(e){}">
     <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <b style="font-size:17px;">🕘 Entradas de hoy <span class="subtle" style="font-weight:400;font-size:14px;">(toca para abrir o cerrar)</span></b>
-      <span class="subtle">Entrada ${esc(a.hora_entrada)}${a.tolerancia ? ` (tolerancia ${esc(a.tolerancia)})` : ''} · ${a.resumen.a_tiempo} a tiempo · ${a.resumen.retardos ? `<b style="color:#b91c1c;">${a.resumen.retardos} retardo(s)</b>` : '0 retardos'} · ${a.festivo ? `🎉 Hoy es festivo (${esc(a.festivo)})` : a.resumen.sin_registro + ' sin registro'}</span>
+      <span class="subtle">Entrada ${esc(a.hora_entrada)}${a.tolerancia ? ` (tolerancia ${esc(a.tolerancia)})` : ''} · ${a.resumen.a_tiempo} a tiempo · ${a.resumen.retardos ? `<b style="color:#b91c1c;">${a.resumen.retardos} retardo(s)</b>` : '0 retardos'} · ${a.cerrado ? 'Hoy el taller está cerrado' : a.festivo ? `🎉 Hoy es festivo (${esc(a.festivo)})` : a.resumen.sin_registro + ' sin registro'}</span>
     </summary>
     <div style="margin-top:6px;">${a.personas.map(fila).join('')}
     ${conteoAsistenciaHtml(a.conteo)}
@@ -807,7 +807,7 @@ function conteoAsistenciaHtml(c){
   if(!c) return '';
   const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
   const nombreMes = m => `${MESES[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
-  if(!c.iniciado) return `<p class="subtle" style="margin:12px 0 0;padding-top:10px;border-top:1px solid var(--border);">📊 El conteo de faltas y retardos empieza el 1 de enero de 2027 (${c.retardos_por_falta} retardos = 1 falta).</p>`;
+  if(!c.iniciado) return `<p class="subtle" style="margin:12px 0 0;padding-top:10px;border-top:1px solid var(--border);">📊 El conteo de faltas y retardos empieza el ${+c.desde.slice(8)} de ${nombreMes(c.desde).replace(' ', ' de ')} (${c.retardos_por_falta} retardos = 1 falta).</p>`;
   const fila = p => `<tr style="cursor:pointer;" onclick="verAsistenciaDe(${p.usuario_id})"><td class="link" style="padding:5px 4px;">${esc(p.nombre)}</td>
       <td style="text-align:center;" title="${esc(p.fechas_faltas.join(', '))}">${p.faltas}</td>
       <td style="text-align:center;" title="${esc(p.detalle_retardos.map(r => r.fecha.slice(8) + ' ' + r.hora).join(', '))}">${p.retardos}</td>

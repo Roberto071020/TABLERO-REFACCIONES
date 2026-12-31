@@ -30,8 +30,11 @@ function festivosDe(anio){
   if(anio >= 2024 && (anio - 2024) % 6 === 0) f[`${anio}-10-01`] = 'Cambio de Gobierno Federal';
   return (cache[anio] = f);
 }
-// Nombre del festivo o null.
-function festivo(fecha){ const f = String(fecha || '').slice(0, 10); return festivosDe(Number(f.slice(0, 4)))[f] || null; }
+// 31-dic-2026: día que cierra solo este taller sin ser festivo oficial (server/taller.js, "cierres"). Se trata igual que un festivo.
+function cierre(fecha){ return (require('./taller').cierres || {})[String(fecha || '').slice(0, 10)] || null; }
+// Nombre del festivo (o del cierre del taller) o null.
+function festivo(fecha){ const f = String(fecha || '').slice(0, 10); return festivosDe(Number(f.slice(0, 4)))[f] || cierre(f); }
+const porQueCerrado = fecha => cierre(fecha) ? 'Ese día el taller está cerrado' : `Ese día es festivo oficial (${festivo(fecha)})`;
 // Horario del taller ese día ([abre, cierra]) o null si está cerrado.
 function horarioDe(fecha){ return festivo(fecha) ? null : (HORARIO[dia(fecha)] || null); }
 const esLaboral = fecha => !!horarioDe(fecha);
@@ -47,10 +50,11 @@ function enHorario(ahora = new Date()){
 // Por qué hoy no se manda el reporte (texto) o null si sí se manda. El corte además no se manda ya cerrado el taller.
 function motivoSinReporte(tipo, ahora = new Date()){
   const t = ahoraMX(ahora), f = festivo(t.fecha), h = horarioDe(t.fecha);
+  if(cierre(t.fecha)) return 'Hoy el taller está cerrado.';
   if(f) return `Hoy es día festivo oficial (${f}): el taller no trabaja.`;
   if(!h) return 'Hoy es domingo: el taller está cerrado.';
   if(tipo === 'corte' && t.min >= h[1] * 60) return `El taller ya cerró (hoy cierra a las ${h[1] > 12 ? h[1] - 12 : h[1]} pm).`;
   return null;
 }
 
-module.exports = { HORARIO, festivosDe, festivo, horarioDe, esLaboral, enHorario, motivoSinReporte, ahoraMX, esSabado: f => dia(f) === 6 };
+module.exports = { cierre, porQueCerrado, HORARIO, festivosDe, festivo, horarioDe, esLaboral, enHorario, motivoSinReporte, ahoraMX, esSabado: f => dia(f) === 6 };

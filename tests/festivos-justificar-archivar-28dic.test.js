@@ -58,16 +58,16 @@ test('FEST-3: reportes: nada en festivo; sábado sale a las 12:55 y nunca a las 
   for(const h of ['07:30', '14:56']) await enviarAvisoReportes(db, { ahora: mx('2026-12-25', h), enviar });
   await enviarAvisoReportes(db, { ahora: mx('2026-12-26', '14:56'), enviar });
   assert.deepEqual(e, []);
-  await enviarAvisoReportes(db, { ahora: mx('2027-01-02', '12:56'), enviar });
+  await enviarAvisoReportes(db, { ahora: mx('2027-01-09', '12:56'), enviar });
   assert.deepEqual(e, ['⏱️ Corte del sábado listo']);
-  await enviarAvisoReportes(db, { ahora: mx('2027-01-04', '12:56'), enviar });
+  await enviarAvisoReportes(db, { ahora: mx('2027-01-11', '12:56'), enviar });
   assert.equal(e.length, 1);
-  await enviarAvisoReportes(db, { ahora: mx('2027-01-04', '14:56'), enviar });
+  await enviarAvisoReportes(db, { ahora: mx('2027-01-11', '14:56'), enviar });
   assert.equal(e[1], '⏱️ Corte de las 3 listo');
   assert.match(DL.motivoSinReporte('corte', mx('2026-12-26', '15:00')), /ya cerró/);
   assert.match(DL.motivoSinReporte('arranque', mx('2026-12-25', '07:20')), /Navidad/);
   assert.equal(DL.motivoSinReporte('arranque', mx('2026-12-26', '07:20')), null);
-  assert.match(require('../server/corteTarde').calcularCorteTarde(db, mx('2027-01-02', '12:56')).texto, /CORTE DEL SÁBADO/);
+  assert.match(require('../server/corteTarde').calcularCorteTarde(db, mx('2027-01-09', '12:56')).texto, /CORTE DEL SÁBADO/);
 });
 test('FEST-4: en festivo no se agenda', () => {
   assert.throws(() => require('../server/agendaRevisiones').agendar(db, { fecha:'2027-05-01', hora:'10:00', cliente_nombre:'X' }, null, mx('2027-04-01', '10:00')), /festivo oficial/);

@@ -26,7 +26,7 @@ const TIPOS_LISTA = { completas:'Ya están todas las piezas', parcial:'Puede ini
 
 function hoyMX(){ return new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10); }
 const diaSemana = fecha => new Date(fecha + 'T12:00:00Z').getUTCDay();
-const { festivo } = require('./diasLaborales'); // 28-dic-2026: en festivo oficial no se dan citas
+const { festivo, porQueCerrado } = require('./diasLaborales'); // 28-dic-2026: en festivo oficial no se dan citas
 const horariosDe = fecha => festivo(fecha) ? [] : (HORARIOS[diaSemana(fecha)] || []);
 
 function asegurarEsquema(db){
@@ -162,7 +162,7 @@ function agendar(db, { siniestroId, fecha, hora, motivo, autorizo, usuario }){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) throw err('Elige la fecha.');
   if(fecha < hoyMX()) throw err('La fecha ya pasó.');
   const hs = horariosDe(fecha);
-  if(!hs.length) throw err(festivo(fecha) ? `Ese día es festivo oficial (${festivo(fecha)}): no hay citas.` : 'Ese día no hay citas (domingo).');
+  if(!hs.length) throw err(festivo(fecha) ? `${porQueCerrado(fecha)}: no hay citas.` : 'Ese día no hay citas (domingo).');
   if(!hs.includes(hora)) throw err('Elige uno de los horarios fijos: ' + hs.join(', ') + '.');
   motivo = String(motivo || '').trim(); autorizo = String(autorizo || '').trim();
   const delDia = db.prepare(`SELECT * FROM citas_reparacion WHERE fecha = ? AND estado = 'agendada' AND siniestro_id != ?`).all(fecha, s.id);

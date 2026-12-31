@@ -15,13 +15,13 @@ const HORA_ENTRADA = process.env.HORA_ENTRADA || '09:00';
 const HORA_TOLERANCIA = process.env.HORA_TOLERANCIA || '09:15';
 // 22-dic-2026, Roberto: "a partir de Enero necesito que lleves el conteo de las inasistencias y retardos de cada quien
 // tomando en cuenta que 3 retardos equivalen a una falta".
-const CONTEO_DESDE = process.env.CONTEO_ASISTENCIA_DESDE || '2027-01-01';
+const CONTEO_DESDE = process.env.CONTEO_ASISTENCIA_DESDE || require('./taller').conteoAsistenciaDesde || '2027-01-01';
 const RETARDOS_POR_FALTA = 3;
 // 22-dic-2026: el domingo no es día laboral aunque alguien registre entrada (el 20-dic Adrián registró en domingo y a
 // todos los demás se les cortó la racha: Orlando "Se reiniciaron los contadores de llegada ayer verdad?").
 // 28-dic-2026 (Roberto, festivos: "ni se cuenten como inasistencia"): el festivo oficial tampoco es día laboral, aunque
 // alguien haya ido a trabajar (ver server/diasLaborales.js).
-const { festivo, esLaboral } = require('./diasLaborales');
+const { festivo, cierre, esLaboral } = require('./diasLaborales');
 const esDomingo = fecha => new Date(fecha + 'T12:00:00Z').getUTCDay() === 0;
 // 7-dic-2026: los roles que no registran entrada dependen del taller (server/taller.js). En Pits Boca Roberto: "necesito
 // que aquí todos registren su entrada menos yo" (Carolina y Juan José son 'jefe' y sí registran).
@@ -123,7 +123,7 @@ function justificar(db, { usuario_id, fecha, hasta, motivo }, quien){
     const f = new Date(t).toISOString().slice(0, 10);
     if(esLaboral(f)) dias.push(f);
   }
-  if(!dias.length) throw err('Ese día no se trabaja (domingo o festivo): no cuenta como falta.');
+  if(!dias.length) throw err('Ese día no se trabaja (domingo, festivo o taller cerrado): no cuenta como falta.');
   const ins = db.prepare(`INSERT INTO asistencia_justificaciones (usuario_id, fecha, motivo, creado_por, creado_por_nombre) VALUES (?,?,?,?,?)
     ON CONFLICT(usuario_id, fecha) DO UPDATE SET motivo=excluded.motivo, creado_por=excluded.creado_por, creado_por_nombre=excluded.creado_por_nombre, creado_en=datetime('now')`);
   for(const f of dias) ins.run(u.id, f, motivo, quien ? quien.id : null, quien ? quien.nombre : null);
@@ -202,7 +202,7 @@ function entradasDeHoy(db){
     return r ? { usuario_id: p.id, nombre: p.nombre, puesto: p.puesto || null, registro_id: r.id, hora: r.hora_local, retardo: esRetardo(r.hora_local), distancia_m: r.distancia_m, con_foto: !!r.foto_ruta, racha: racha(db, p.id, fecha) }
       : { usuario_id: p.id, nombre: p.nombre, puesto: p.puesto || null, registro_id: null, hora: null, retardo: false, justificado: justHoy.has(p.id) };
   }).sort((a, b) => (a.hora ? 0 : 1) - (b.hora ? 0 : 1) || String(a.hora || '').localeCompare(String(b.hora || '')) || a.nombre.localeCompare(b.nombre));
-  return { fecha, festivo: festivo(fecha), hora_entrada: HORA_ENTRADA, tolerancia: HORA_TOLERANCIA, taller_configurado: !!leerTaller(db), personas: lista, conteo: conteoMes(db, fecha.slice(0, 7), fecha),
+  return { fecha, festivo: festivo(fecha), cerrado: !!cierre(fecha), hora_entrada: HORA_ENTRADA, tolerancia: HORA_TOLERANCIA, taller_configurado: !!leerTaller(db), personas: lista, conteo: conteoMes(db, fecha.slice(0, 7), fecha),
     resumen: { a_tiempo: lista.filter(x => x.hora && !x.retardo).length, retardos: lista.filter(x => x.retardo).length, sin_registro: festivo(fecha) ? 0 : lista.filter(x => !x.hora && !x.justificado).length } };
 }
 

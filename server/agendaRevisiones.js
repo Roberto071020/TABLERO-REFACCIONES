@@ -51,7 +51,7 @@ function asegurar(db){
 
 // Día de la semana de una fecha AAAA-MM-DD (0 = domingo).
 const diaSemana = f => new Date(f + 'T12:00:00Z').getUTCDay();
-const { festivo } = require('./diasLaborales');
+const { festivo, porQueCerrado } = require('./diasLaborales');
 function horasDelDia(fecha){
   const d = diaSemana(fecha);
   if(d === 0 || festivo(fecha)) return []; // 28-dic-2026: tampoco en festivo oficial
@@ -90,7 +90,7 @@ function validarHorario(db, fecha, hora, duracion, excepto, ahora = new Date(), 
   const err = m => Object.assign(new Error(m), { status:400 });
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) throw err('Elige el día.');
   const horas = horasDelDia(fecha);
-  if(!horas.length) throw err(festivo(fecha) ? `Ese día es festivo oficial (${festivo(fecha)}): no se agendan revisiones.` : 'El domingo no se agendan revisiones.');
+  if(!horas.length) throw err(festivo(fecha) ? `${porQueCerrado(fecha)}: no se agendan revisiones.` : 'El domingo no se agendan revisiones.');
   if(fueraDeHorario && !/^([01]\d|2[0-3]):(00|30)$/.test(String(hora || ''))) throw err('Escribe la hora en punto o y media (por ejemplo 09:00).');
   if(!fueraDeHorario && !horas.includes(hora)) throw err('Ese horario no está disponible para revisiones.');
   const hoy = hoyMx(ahora);
