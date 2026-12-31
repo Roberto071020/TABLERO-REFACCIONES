@@ -242,6 +242,9 @@ function tarjetaDeUnidad(db, s, hoy, contexto){
   const sinLlegar = codigo === '5.1' && vacio(s.fecha_admision); // la bienvenida va cuando la unidad ya llegó.
   const caduca = codigo === '5.1' && bienvenidaCaducada(s, hoy); // 29-dic-2026
   if(codigo && !sinLlegar && !caduca && !ME.avisoFueraDeLugar(s, codigo, hoy) && !yaSeAviso(db, s.id, codigo)){
+    // 31-dic-2026: autorización parcial -> se le dice que es parcial (7.4), una sola vez.
+    if(ME.codigoAviso(db, s, codigo) === '7.4')
+      return yaSeAviso(db, s.id, '7.4') ? null : { ...base, tipo:'aviso', orden:4, color:'ambar', motivo:'Avísale que ya autorizaron, pero solo una parte', ...datosEspeciales(db, s, '7.4') };
     const plantilla = whatsappFaseA.PLANTILLAS[codigo];
     return { ...base, tipo:'aviso', orden:4, color:'ambar', motivo: recordarEncuestaGnp(s, codigo) ? 'Pregúntale cómo le fue y recuérdale la encuesta de GNP' : QUE_AVISAR[codigo] || ('Avísale: ' + (plantilla ? plantilla.nombre.toLowerCase() : 'nuevo avance')), ...datosMensaje(s, codigo) };
   }
@@ -350,7 +353,7 @@ function calcularInicioAlejandra(db){
 
 // Al confirmar un aviso, cierra las tareas automáticas viejas que pedían exactamente ese aviso, para que
 // no queden pendientes duplicados en otras pantallas.
-const TAREAS_QUE_CIERRA = { '5.1':['alta_expediente'], '5.3':['autorizacion_resuelta'], '5.6':['autorizacion_resuelta'], '5.7':['autorizacion_resuelta'],
+const TAREAS_QUE_CIERRA = { '5.1':['alta_expediente'], '5.3':['autorizacion_resuelta'], '5.6':['autorizacion_resuelta'], '5.7':['autorizacion_resuelta'], '7.4':['autorizacion_resuelta'],
   '5.4':['refacciones_completas','autorizacion_resuelta'], '5.5':['refacciones_completas','autorizacion_resuelta'] };
 
 function registrarAviso(db, { siniestroId, codigo, tipo, modo, motivo, usuario }){

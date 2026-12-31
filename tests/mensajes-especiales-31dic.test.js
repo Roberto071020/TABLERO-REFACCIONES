@@ -106,3 +106,21 @@ test('ESP-7: el pago de daños sale siempre, aunque ya se llenó el máximo de s
   assert.equal((await req('POST', `/api/inicio-alejandra/${a}/aviso`, { codigo:'7.3', tipo:'seguimiento', modo:'whatsapp' })).status, 201);
   assert.equal(normales(), antes, 'mandarlo no le quita lugar a los demás');
 });
+// Roberto (31-dic-2026): "Está bien que sepan que está autorizado pero parcialmente".
+test('ESP-8: autorización parcial avisa que es parcial, una sola vez; al autorizar todo sale el aviso normal', async () => {
+  const comp = (id, decision) => Number(db.prepare(`INSERT INTO complementos (siniestro_id, causa, fecha, pieza_operacion, decision) VALUES (?, 'No autorizado', ?, 'FARO', ?)`).run(id, HOY, decision).lastInsertRowid);
+  const base = { estado_autorizacion:'parcial', valuacion_fecha_envio: dia(-9) };
+  const a = unidad({ ...base, requiere_refacciones:'no' }); const ca = comp(a, 'pendiente');
+  let t = carta(a); assert.equal(t.codigo, '7.4'); assert.equal(t.tipo, 'aviso'); assert.match(t.texto, /de forma parcial/); assert.ok(t.telefono);
+  await login('vanessa');
+  assert.equal((await req('POST', `/api/inicio-alejandra/${a}/aviso`, { codigo:'7.4', tipo:'aviso', modo:'whatsapp' })).status, 201);
+  assert.equal(carta(a), undefined, 'ya se le dijo que es parcial: no se repite');
+  db.prepare("UPDATE complementos SET decision='autorizado' WHERE id=?").run(ca);
+  db.prepare("UPDATE siniestros SET estado_autorizacion='autorizada' WHERE id=?").run(a);
+  assert.equal(carta(a).codigo, '5.7', 'ya autorizaron todo: aviso normal');
+  const b = unidad({ ...base, requiere_refacciones:'si', piezas_autorizadas_cambio:2 }); comp(b, 'pendiente'); assert.equal(carta(b).codigo, '7.4');
+  const c = unidad({ ...base, requiere_refacciones:'no', ubicacion:'Piso', ingreso_tipo:'grua' }); assert.equal(carta(c).codigo, '7.4', 'parcial sin complemento registrado');
+  const d = unidad({ ...base, requiere_refacciones:'no' }); comp(d, 'rechazado'); assert.equal(carta(d).codigo, '5.7', 'ya no hay nada por resolver');
+  const e = unidad({ ...base, requiere_refacciones:'no' }); comp(e, 'pendiente'); ev(e, 'aviso:5.7', 1); assert.equal(carta(e), undefined, 'ya se le había avisado');
+  const f = unidad({ ...base, requiere_refacciones:'no', estado_produccion:'pintura', ubicacion:'Piso' }); comp(f, 'pendiente'); assert.equal(carta(f).codigo, '5.9');
+});

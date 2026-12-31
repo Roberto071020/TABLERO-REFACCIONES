@@ -6,6 +6,9 @@
 //   7.1 Autorizada y con deducible sin confirmar -> el seguimiento pide el comprobante (se alterna con el normal, no se repite).
 //   7.2 Con cita -> confirmarla (3 días antes o menos). Con cita futura ya no se le pide "agendar su reingreso".
 //   7.3 Pago de daños (Tipo de reparación = PDD, ya autorizado y sin empezar a reparar) -> su propio mensaje.
+//   7.4 Autorización PARCIAL (31-dic-2026). Roberto: "Está bien que sepan que está autorizado pero parcialmente porque luego
+//       dicen que la compañía aún no autoriza y ellos nos corrigen diciendo que sí está autorizado solo que incompleto".
+//       Sustituye a 5.3 / 5.6 / 5.7 mientras haya algo por reautorizar; al autorizar todo sale el aviso normal.
 //   "No mandar": pausa con motivo y fecha para volver a avisar (máximo 30 días). No quita retrasos ni "ya está lista".
 //   Teléfono repetido: avisa si el mismo número está en otra unidad activa con otro cliente.
 // Estos textos se mandan a mano desde "Mensajes a clientes"; no son plantillas del envío automático (whatsappFaseA.js).
@@ -13,7 +16,8 @@ const vacio = v => !String(v == null ? '' : v).trim();
 const f10 = v => String(v || '').slice(0, 10);
 const DIAS_CONFIRMAR_CITA = 3, DIAS_PAGO_DANOS = 7, MAX_DIAS_PAUSA = 30;
 
-const PLANTILLAS = { '7.1':{ nombre:'Comprobante de deducible' }, '7.2':{ nombre:'Confirmar cita' }, '7.3':{ nombre:'Pago de daños' } };
+const PLANTILLAS = { '7.1':{ nombre:'Comprobante de deducible' }, '7.2':{ nombre:'Confirmar cita' }, '7.3':{ nombre:'Pago de daños' },
+  '7.4':{ nombre:'Autorización parcial' } };
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function fechaLarga(f){ const d = new Date(f + 'T12:00:00Z'); return `${DIAS[d.getUTCDay()]} ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`; }
@@ -29,6 +33,7 @@ function texto(db, s, codigo){
   const unidad = String(s.vehiculo || '').trim() ? `tu unidad ${String(s.vehiculo).trim()}` : 'tu unidad';
   if(codigo === '7.1') return hola + `La reparación de ${unidad} ya se encuentra autorizada. ¿Nos apoyas compartiéndonos por este medio el comprobante de pago de tu deducible? Si todavía no tienes tu ficha de pago, avísanos y te apoyamos. Gracias.`;
   if(codigo === '7.3') return hola + `La aseguradora ya autorizó el pago de los daños de ${unidad}. ¿Ya se comunicaron contigo para tu pago? Si deseas repararla con nosotros, te invitamos a pasar al taller para dejar tu anticipo y programar la reparación. Quedamos a tus órdenes.`;
+  if(codigo === '7.4') return hola + `La aseguradora ya autorizó la reparación de ${unidad}, pero de forma parcial: todavía faltan algunos conceptos por autorizar. Ya estamos dando seguimiento con ellos y en cuanto nos respondan te avisamos cómo continuamos. Gracias.`;
   if(codigo === '7.2'){
     const hora = horaCita(db, s);
     return hola + `Te recordamos que ${unidad} tiene cita en ${require('./taller').nombre} el ${fechaLarga(f10(s.cita_fecha))}${hora ? ` a las ${hora} horas` : ''}. ¿Nos confirmas tu asistencia, por favor? Gracias.`;
@@ -64,6 +69,13 @@ function antesDelAviso(db, s, hoy){
 }
 // Aviso de "hay que agendar tu regreso" cuando la cita ya está dada: fuera de lugar.
 const avisoFueraDeLugar = (s, codigo, hoy) => ['5.4', '5.7'].includes(codigo) && citaFutura(s, hoy);
+// 7.4: autorización parcial con algo todavía por resolver (sin complementos registrados también cuenta como por resolver).
+function parcialPorResolver(db, s){
+  if(s.estado_autorizacion !== 'parcial') return false;
+  const c = db.prepare(`SELECT COUNT(*) n, SUM(CASE WHEN COALESCE(decision,'pendiente')='pendiente' THEN 1 ELSE 0 END) p FROM complementos WHERE siniestro_id=?`).get(s.id);
+  return !c.n || c.p > 0;
+}
+const codigoAviso = (db, s, codigo) => ['5.3', '5.6', '5.7'].includes(codigo) && parcialPorResolver(db, s) ? '7.4' : codigo;
 // Seguimiento de una autorizada con deducible sin confirmar: se alterna con el normal para no estar cobrando cada 3 días.
 function codigoSeguimiento(db, s, normal){
   if(!['6.2', '6.3'].includes(normal) || Number(s.deducible_aplica) !== 1 || !vacio(s.deducible_pagado_confirmado_en) || !vacio(s.deducible_excepcion_motivo)) return normal;
@@ -119,5 +131,5 @@ function buscarRepetido(db, datos){
   return repetidoEn(indiceTelefonos(db.prepare(`SELECT id, numero, vehiculo, cliente_nombre, cliente_telefono FROM siniestros WHERE archivado=0 AND COALESCE(cliente_telefono,'')!=''`).all()), datos);
 }
 
-module.exports = { PLANTILLAS, asegurar, texto, antesDelAviso, avisoFueraDeLugar, codigoSeguimiento, enPausa, pausar, reanudar, pausadas,
+module.exports = { PLANTILLAS, asegurar, texto, antesDelAviso, avisoFueraDeLugar, codigoAviso, codigoSeguimiento, enPausa, pausar, reanudar, pausadas,
   indiceTelefonos, repetidoEn, buscarRepetido, mismoCliente, MAX_DIAS_PAUSA };

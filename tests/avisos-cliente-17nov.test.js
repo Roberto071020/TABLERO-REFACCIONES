@@ -37,7 +37,7 @@ test('AV-1: autorizada con refacciones sin número de piezas -> "estamos consigu
 
 test('AV-2: autorización parcial también avisa al cliente', () => {
   const id = crear('AV-2', { estado_autorizacion:'parcial', requiere_refacciones:'si', piezas_autorizadas_cambio:2 });
-  assert.equal(tarjeta(id).codigo, '5.3');
+  assert.equal(tarjeta(id).codigo, '7.4'); // 31-dic-2026: se le avisa que es parcial (antes 5.3, como si fuera completa)
 });
 
 test('AV-3: "en autorización" sin fecha de envío -> "tu presupuesto ya se envió" (5.2)', () => {
